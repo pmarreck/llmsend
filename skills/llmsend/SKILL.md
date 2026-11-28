@@ -33,10 +33,17 @@ set), `scripts/notify-session` uses its herdr-core backend, `scripts/hc-notify`:
   ambiguous space name is refused.
 - herdr-core has no notification API, so a plain notice reports that the durable
   note is the delivery.
-- `--wake NOTE` submits a one-line pointer with `hc send --if idle`. herdr-core
-  holds it while a person's draft is unfinished and types nothing unless the
-  agent is idle (exit 3, deferred, safe to retry). Each note is attempted once
-  per terminal; an uncertain outcome (exit 4) is never re-sent blindly. The
+- `--wake NOTE` submits a one-line pointer with `hc send --if idle`, which
+  types nothing unless the agent is idle. herdr-core's own draft guard is not
+  enough: it holds a send only until 60 seconds (`draft_wait`) after a person's
+  last key, then pastes onto an unsent draft and presses Enter (live test,
+  2026-11-28). So a wake first needs two plain-text reads showing an empty
+  composer: the prompt alone, or Codex's exact placeholder. Any other text
+  (a draft, or a suggestion plain text cannot tell from one), an unknown agent
+  or layout defers. The send is then canceled well inside the hold
+  (`draft_wait` minus 10 s, at most `--timeout`); a canceled send was never
+  typed. Deferrals (exit 3) are safe to retry. Each note is attempted once per
+  terminal; an uncertain outcome (exit 4) is never re-sent blindly. The
   authorization rules for terminal wakes below still apply.
 - `LLMSEND_BACKEND=hc` selects this backend for a process outside an hc
   terminal. Never set `HERDR_ENV` or `HC_TERMINAL_SOCKET` by hand.

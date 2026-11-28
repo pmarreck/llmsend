@@ -73,6 +73,7 @@
             #!${pkgs.bash}/bin/bash
             case \$1 in
               ls) printf '{"terminals":[{"address":"t5","state":"live","agent":"codex","status":"idle","cwd":"%s","where":"p / AI"}]}' "$HOME/p" ;;
+              read) printf 'output\n\n› \n\n  model · ~/p\n' ;;
               send) printf '%s\n' "\$*" > "$TMPDIR/sent"; echo '{"turn":1}' ;;
             esac
             EOF

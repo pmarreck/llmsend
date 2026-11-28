@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # hc-notify (notify-session's herdr-core backend) against a fake hc: target resolution,
-# the plain notice, and --wake through `hc send --if idle` with once-per-note claims.
+# the plain notice, and --wake: an empty composer seen twice, `hc send --if idle` bounded
+# inside herdr-core's draft hold, and once-per-note claims.
 set -u
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,16 +14,27 @@ trap 'rm -rf -- "$sandbox"' EXIT
 calls="$sandbox/hc.calls"
 fake="$sandbox/hc"
 project="$sandbox/project"
-mkdir -p "$project/inbox" "$sandbox/other/inbox"
+screens="$sandbox/screens"
+mkdir -p "$project/inbox" "$sandbox/other/inbox" "$screens"
 
-# Fake hc: `ls` answers from a fixture; `send` records its arguments and exits with
-# LLMSEND_TEST_SEND_STATUS (0 sent, 10 status mismatch, other: uncertain).
+# Fake hc. ls: a fixture. read T: $screens/T, or $screens/T.2 on its second read when
+# present. send: records its arguments; LLMSEND_TEST_SEND_SLEEP delays it (and with
+# LLMSEND_TEST_SEND_SHOWS=1 the pointer first appears on screen, as if typed); it exits
+# with LLMSEND_TEST_SEND_STATUS (0 sent, 10 status mismatch, other: uncertain).
 printf '#!%s\n' "$(command -v bash)" >"$fake"
 cat >>"$fake" <<'SH'
 set -u
 case $1 in
 	ls) cat "$LLMSEND_TEST_LS" ;;
+	read)
+		t=$2 counter="$LLMSEND_TEST_SCREENS/.reads.$2"
+		n=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$counter"
+		if [ "$n" = 2 ] && [ -f "$LLMSEND_TEST_SCREENS/$t.2" ]; then cat "$LLMSEND_TEST_SCREENS/$t.2"; else cat "$LLMSEND_TEST_SCREENS/$t"; fi ;;
 	send) shift; printf '%s\n' "$*" >>"$LLMSEND_TEST_CALLS"
+		if [ -n "${LLMSEND_TEST_SEND_SLEEP:-}" ]; then
+			[ "${LLMSEND_TEST_SEND_SHOWS:-}" = 1 ] && printf '%s\n' "${@: -1}" >>"$LLMSEND_TEST_SCREENS/t5"
+			sleep "$LLMSEND_TEST_SEND_SLEEP"
+		fi
 		case ${LLMSEND_TEST_SEND_STATUS:-0} in
 			0) echo '{"started":null,"status":"working","turn":4}' ;;
 			10) echo '{"error":{"kind":"status_mismatch","message":"t5 is working, not idle"}}' ;;
@@ -37,11 +49,16 @@ jq -cn --arg p "$project" --arg o "$sandbox/other" '{terminals: [
 	{address:"t6", state:"live", agent:"bash", status:null, cwd:$p, where:"proj / CLI"},
 	{address:"t7", state:"live", agent:"codex", status:"idle", cwd:$o, where:"twin / AI"},
 	{address:"t8", state:"live", agent:"claude-code", status:"idle", cwd:$o, where:"twin / AI 2"},
-	{address:"t9", state:"finished", agent:"claude-code", status:null, cwd:$o, where:"gone / AI"}]}' >"$sandbox/ls.json"
+	{address:"t9", state:"finished", agent:"claude-code", status:null, cwd:$o, where:"gone / AI"},
+	{address:"t10", state:"live", agent:"mystery-agent", status:"idle", cwd:$o, where:"odd / AI"}]}' >"$sandbox/ls.json"
+claude_screen() { printf 'output\n\n──────────────────\n❯ %s\n──────────────────\n  /project Opus 5.5\n' "$1"; }
+reset_screens() { command rm -f -- "$screens"/*  "$screens"/.reads.*; claude_screen '' >"$screens/t5"; claude_screen '' >"$screens/t10"; }
 export LLMSEND_HC="$fake" LLMSEND_TEST_LS="$sandbox/ls.json" LLMSEND_TEST_CALLS="$calls" LLMSEND_WAKE_STATE="$sandbox/state"
-: >"$calls"
+export LLMSEND_TEST_SCREENS="$screens" LLMSEND_HC_OBSERVE_GAP=0 LLMSEND_HC_CONFIG="$sandbox/hc-config.toml"
+: >"$calls"; reset_screens
 printf -- '---\n{}\n---\nhello\n' >"$project/inbox/2026-01-01-from-a-hi.frontmatter.md"
 note="$project/inbox/2026-01-01-from-a-hi.frontmatter.md"
+sends() { wc -l <"$calls" | tr -d ' '; }
 
 # A plain notice resolves the agent (by space name) and says the note is the delivery.
 "$hcn" proj 'New note' >"$sandbox/out" 2>"$sandbox/err"
@@ -57,14 +74,34 @@ assert_contains "$(cat "$sandbox/err")" 'names 2 herdr-core agents' "ambiguity e
 "$hcn" gone 'x' 2>/dev/null; assert_eq 1 "$?" "a finished terminal is not live"
 "$hcn" -x 'x' 2>/dev/null; assert_eq 2 "$?" "option-shaped target rejected"
 
-# --wake: a note in the agent's own inbox is pointed at once, through hc send --if idle.
+# A composer holding text (a draft, or a placeholder plain text cannot tell from one)
+# defers: nothing typed, nothing claimed.
+claude_screen 'half typed' >"$screens/t5"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq 3 "$?" "a possible draft defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'not provably empty' "deferral names the composer"
+assert_eq 0 "$(sends)" "nothing typed over a draft"
+reset_screens; claude_screen '' >"$screens/t5"; claude_screen 'started typing' >"$screens/t5.2"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq 3 "$?" "a draft begun between the two reads defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'changed before the wake' "second read caught it"
+assert_eq 0 "$(sends)" "nothing typed after a changed composer"
+reset_screens
+out="$("$hcn" t10 --wake "$sandbox/other/inbox/n.md" 2>/dev/null)"
+printf 'x\n' >"$sandbox/other/inbox/n.md"
+out="$("$hcn" t10 --wake "$sandbox/other/inbox/n.md")"
+assert_eq 3 "$?" "an agent with an unknown composer layout defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'unsupported agent' "unknown layout explained"
+
+# --wake: an empty composer, seen twice, gets the pointer once, through hc send --if idle.
+reset_screens
 out="$("$hcn" t5 --wake "$note")"
 assert_eq 0 "$?" "wake submits"
 assert_eq submitted "$(jq -r .status <<<"$out")" "wake reports submission"
 assert_eq "--if idle --json t5 📬 LLMsend note for you: read and process $note" "$(sed -n 1p "$calls")" "wake types only if idle, a one-line pointer"
 out="$("$hcn" t5 --wake "$note")"
 assert_eq already-attempted "$(jq -r .status <<<"$out")" "the same note is not sent twice"
-assert_eq 1 "$(wc -l <"$calls" | tr -d ' ')" "no second send"
+assert_eq 1 "$(sends)" "no second send"
 
 # A busy agent defers: nothing typed, and a later attempt is allowed.
 printf 'second\n' >>"$note"
@@ -83,16 +120,50 @@ assert_eq unconfirmed "$(jq -r .status <<<"$out")" "uncertainty reported"
 out="$("$hcn" proj --wake "$note")"
 assert_eq already-attempted "$(jq -r .status <<<"$out")" "no blind resend after uncertainty"
 
-# Only a Markdown note in the recipient's own inbox; --dry-run types nothing.
-before="$(wc -l <"$calls" | tr -d ' ')"
-printf 'x\n' >"$sandbox/other/inbox/n.md"
+# A send held past our bound (a person typing mid-send) is canceled before herdr-core's
+# hold ends, so it never merges: no pointer on screen is a retryable deferral...
+printf 'fourth\n' >>"$note"; reset_screens
+out="$(LLMSEND_TEST_SEND_SLEEP=5 "$hcn" t5 --wake "$note" --timeout 1)"
+assert_eq 3 "$?" "a held send canceled by the bound defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'canceled before typing' "cancellation explained"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq submitted "$(jq -r .status <<<"$out")" "a canceled wake may be retried"
+# ...but a pointer already on screen is uncertain and keeps the claim.
+printf 'fifth\n' >>"$note"; reset_screens
+out="$(LLMSEND_TEST_SEND_SLEEP=5 LLMSEND_TEST_SEND_SHOWS=1 "$hcn" t5 --wake "$note" --timeout 1)"
+assert_eq 4 "$?" "a pointer visible after the bound is uncertain"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq already-attempted "$(jq -r .status <<<"$out")" "no blind resend once the pointer showed"
+
+# The bound follows herdr-core's configured hold (draft_wait - 10 s), and a hold under
+# 15 s cannot guard a draft at all.
+printf 'sixth\n' >>"$note"; reset_screens
+printf '# herdr-core\ndraft_wait = 15 # seconds\n' >"$sandbox/hc-config.toml"
+start=$EPOCHREALTIME
+out="$(LLMSEND_TEST_SEND_SLEEP=8 "$hcn" t5 --wake "$note" --timeout 60)"
+assert_eq 3 "$?" "a 15 s hold bounds the send at 5 s"
+elapsed=$(awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { print (b - a >= 4.5 && b - a < 7.5) ? "within" : b - a }')
+assert_eq within "$elapsed" "the send was cut at draft_wait - 10, not at --timeout"
+printf 'draft_wait = 10\n' >"$sandbox/hc-config.toml"; reset_screens
+before="$(sends)"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq 3 "$?" "a hold under 15 s refuses to wake"
+assert_contains "$(jq -r .reason <<<"$out")" 'draft_wait is 10s' "short hold explained"
+assert_eq "$before" "$(sends)" "nothing sent under a short hold"
+command rm -f -- "$sandbox/hc-config.toml"
+
+# Only a Markdown note in the recipient's own inbox; --dry-run reads but types nothing.
+before="$(sends)"; reset_screens
 "$hcn" t5 --wake "$sandbox/other/inbox/n.md" >/dev/null; assert_eq 1 "$?" "another project's note refused"
 "$hcn" t5 --wake "$project/inbox/missing.md" >/dev/null; assert_eq 1 "$?" "missing note refused"
 printf 'y\n' >"$project/inbox/fresh.md"
 out="$("$hcn" t5 --wake "$project/inbox/fresh.md" --dry-run)"
-assert_eq dry-run "$(jq -r .status <<<"$out")" "dry run reported"
+assert_eq 'dry-run empty' "$(jq -r '.status + " " + .composer' <<<"$out")" "dry run reads the composer"
+claude_screen 'typing' >"$screens/t5"
+out="$("$hcn" t5 --wake "$project/inbox/fresh.md" --dry-run)"
+assert_eq 3 "$?" "dry run over a draft reports the deferral"
 "$hcn" t5 --wake "$project/inbox/fresh.md" --timeout 0 >/dev/null 2>&1; assert_eq 2 "$?" "timeout bounds enforced"
-assert_eq "$before" "$(wc -l <"$calls" | tr -d ' ')" "refusals and dry runs type nothing"
+assert_eq "$before" "$(sends)" "refusals and dry runs type nothing"
 
 # notify-session hands a herdr-core caller to this backend; outside both servers it refuses.
 HERDR_ENV= HC_TERMINAL_SOCKET=/run/fake.sock "$notify" proj 'Note' 2>"$sandbox/err"
