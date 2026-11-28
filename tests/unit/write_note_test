@@ -81,4 +81,19 @@ assert_eq 0 "$?" "help succeeds"
 assert_contains "$(cat "$sandbox/help.out")" 'Usage:' "help documents the command"
 assert_eq "" "$(cat "$sandbox/help.err")" "help keeps stderr clean"
 
+# Publishing hard-links the temporary note to its final name; dropping the temporary
+# name must not go through `rm`, which may be a shim that moves it to the Trash.
+mkdir -p "$sandbox/rm-bin" "$sandbox/unlink-inbox"
+printf '#!%s\nprintf "%%s\\n" "$*" >> %q\n' "$BASH" "$sandbox/rm-calls" > "$sandbox/rm-bin/rm"
+chmod +x "$sandbox/rm-bin/rm"
+: > "$sandbox/rm-calls"
+published="$(printf 'Body.\n' | PATH="$sandbox/rm-bin:$PATH" "$writer" \
+	--inbox "$sandbox/unlink-inbox" --sender sender --recipient recipient --subject 'No rm' \
+	--description description --datetime '2026-08-14T14:15:16-04:00' \
+	--type fyi --response-expected false --priority low --tag test 2>"$sandbox/unlink.err")"
+assert_eq 0 "$?" "a note publishes without rm"
+assert_eq "" "$(cat "$sandbox/rm-calls")" "publishing never calls rm"
+assert_eq "$(basename "$published")" "$(ls -A "$sandbox/unlink-inbox")" "only the published note remains"
+assert_eq 1 "$(stat -c %h "$published" 2>/dev/null || stat -f %l "$published")" "the published note has no second link"
+
 finish_tests write-note

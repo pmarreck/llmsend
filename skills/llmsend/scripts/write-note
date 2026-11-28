@@ -179,8 +179,10 @@ subject_slug="$(slugify "$subject")"
 mkdir -p "$inbox" || die "cannot create inbox: $inbox"
 umask 077
 temporary="$(mktemp "$inbox/.llmsend-note.XXXXXX")" || die "cannot create a temporary note in: $inbox"
+# The temporary name is dropped with unlink, never rm: rm may be a shim that moves it to
+# the Trash, which would keep a second link to every published note there.
 cleanup() {
-	[ -z "${temporary:-}" ] || rm -f -- "$temporary"
+	[ -z "${temporary:-}" ] || unlink -- "$temporary" 2>/dev/null || true
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -237,6 +239,6 @@ while :; do
 	suffix="-$collision"
 done
 
-rm -f -- "$temporary"
+unlink -- "$temporary" || die "cannot drop the temporary note name: $temporary"
 temporary=""
 printf '%s\n' "$candidate"
