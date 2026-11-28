@@ -3,6 +3,23 @@ set -u
 
 root="$(cd "$(dirname "$0")" && pwd)"
 failures=0
+# Tests must never reach the caller's herdr-core server through an inherited terminal.
+unset HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE LLMSEND_BACKEND
+
+# The flake's dev shell supplies every tool the suite needs, the same list the Nix check
+# gets. Outside it, rerun inside it instead of testing against whatever the host has.
+missing=()
+for tool in jq rg git websocat luajit; do
+	command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+done
+luajit -e 'require("lfs"); require("cjson.safe")' >/dev/null 2>&1 || missing+=("luajit with lfs and cjson")
+if [ "${#missing[@]}" -gt 0 ]; then
+	if [ -z "${LLMSEND_TEST_DEVSHELL:-}" ] && command -v nix >/dev/null 2>&1; then
+		exec env LLMSEND_TEST_DEVSHELL=1 nix develop "$root" --command "$root/test" "$@"
+	fi
+	printf 'test: missing %s; run it inside `nix develop`\n' "${missing[*]}" >&2
+	exit 1
+fi
 
 for test_file in \
 	"$root/tests/unit/inbox_awareness_hook_test" \

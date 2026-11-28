@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -u
 
+# A test must never reach the caller's herdr-core server through an inherited terminal.
+unset HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE LLMSEND_BACKEND
+
 failures=0
 
 fail() {

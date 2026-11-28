@@ -6,6 +6,9 @@ local ffi=require('ffi')
 local json=require('cjson.safe')
 ffi.cdef[[int bind(int,const void *,unsigned int); int listen(int,int);]]
 local path=base..'/native.sock'
+-- The fixture server runs under websocat; without it the client meets a silent socket.
+local found=os.execute('command -v websocat >/dev/null 2>&1')
+assert(found==0 or found==true,'websocat is required for this test (it comes with `nix develop`)')
 local addr=ffi.new('llmsend_sockaddr_un'); addr.family=1
 assert(#path<ffi.sizeof(addr.path),'fixture socket path exceeds platform limit'); ffi.copy(addr.path,path)
 if ffi.os=='OSX' then addr.len=ffi.sizeof(addr) end
