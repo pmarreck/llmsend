@@ -3,12 +3,6 @@
 # channel; terminal input and terminal geometry are deliberately irrelevant.
 set -u
 
-manifest_to_remove=""
-
-cleanup() {
-	[ -z "$manifest_to_remove" ] || rm -f -- "$manifest_to_remove"
-}
-
 json_get() {
 	local document="$1"
 	local expression="$2"
@@ -24,11 +18,11 @@ EOF
 	printf '%s-%s\n' "$checksum" "$bytes"
 }
 
+# Print one "checksum:bytes<TAB>path" line per pending note. The hook runs on every
+# prompt and tool call, and `rm` may move files to the Trash, so nothing goes to disk.
 write_pending_manifest() {
 	local inbox="$1"
-	local destination="$2"
 	local path relative checksum bytes
-	: > "$destination" || return 1
 	[ -d "$inbox" ] || return 0
 	# This runs before every prompt.  Only direct Markdown notes are eligible, so
 	# enumerate that bounded set instead of recursively walking unrelated trees.
@@ -44,7 +38,7 @@ write_pending_manifest() {
 $(cksum < "$path" 2>/dev/null)
 EOF
 		[ -n "${checksum:-}" ] && [ -n "${bytes:-}" ] || continue
-		printf '%s:%s\t%s\n' "$checksum" "$bytes" "$path" >> "$destination" || return 1
+		printf '%s:%s\t%s\n' "$checksum" "$bytes" "$path" || return 1
 	done < <(
 		set +f
 		unset GLOBIGNORE
@@ -74,12 +68,13 @@ main() {
 
 	state_dir="${LLMSEND_HOOK_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-inbox-awareness}"
 	mkdir -p "$state_dir" 2>/dev/null || return 0
-	manifest="$(mktemp "${TMPDIR:-/tmp}/llmsend-inbox-manifest.XXXXXX")" || return 0
-	manifest_to_remove="$manifest"
-	trap cleanup EXIT
-	write_pending_manifest "$inbox" "$manifest" || return 0
-
-	fingerprint="$(cksum < "$manifest")"
+	manifest="$(write_pending_manifest "$inbox")" || return 0
+	# Same bytes as the former manifest file, so stored fingerprints stay valid.
+	if [ -n "$manifest" ]; then
+		fingerprint="$(printf '%s\n' "$manifest" | cksum)"
+	else
+		fingerprint="$(cksum < /dev/null)"
+	fi
 	state_file="$state_dir/state-$(state_key "$session"$'\n'"$root")"
 	if [ -f "$state_file" ]; then
 		previous="$(cat "$state_file" 2>/dev/null || true)"
@@ -91,11 +86,12 @@ main() {
 	mv -f "$temporary" "$state_file" 2>/dev/null || return 0
 
 	local count
-	count="$(wc -l < "$manifest" | tr -d '[:space:]')"
+	[ -n "$manifest" ] || return 0
+	count="$(printf '%s\n' "$manifest" | wc -l | tr -d '[:space:]')"
 	[ "$count" -gt 0 ] 2>/dev/null || return 0
 
 	local paths context
-	paths="$(cut -f2- "$manifest" | sed 's/^/- /')"
+	paths="$(printf '%s\n' "$manifest" | cut -f2- | sed 's/^/- /')"
 	context="📬 Pending LLMsend inbox notes ($count). Read and process them before continuing; the files are authoritative:\n$paths"
 	jq -cn --arg event "$event" --arg context "$context" \
 		'{hookSpecificOutput:{hookEventName:$event,additionalContext:$context}}'

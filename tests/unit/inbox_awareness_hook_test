@@ -83,4 +83,18 @@ wide="$(run_hook "$sandbox/wide-state" env COLUMNS=240 LINES=80)"
 assert_eq "$narrow" "$wide" "hook output is invariant under terminal resize"
 assert_eq 0 "$(wc -c < "$errors" | tr -d ' ')" "successful hooks have clean stderr"
 
+# The hook runs on every prompt and tool call. `rm` may be a shim that moves
+# files to the Trash, so a temporary file per run floods it: use none.
+rm_bin="$sandbox/rm-bin" hook_tmp="$sandbox/hook-tmp"
+mkdir -p "$rm_bin" "$hook_tmp" "$sandbox/rm-state"
+printf '#!%s\nprintf "%%s\\n" "$*" >> %q\n' "$BASH" "$sandbox/rm-calls" > "$rm_bin/rm"
+chmod +x "$rm_bin/rm"
+: > "$sandbox/rm-calls"
+out="$(run_hook "$sandbox/rm-state" env PATH="$rm_bin:$PATH" TMPDIR="$hook_tmp")"
+assert_contains "$out" "$note_two" "hook reports notes without a temporary file"
+out="$(run_hook "$sandbox/rm-state" env PATH="$rm_bin:$PATH" TMPDIR="$hook_tmp")"
+assert_eq "" "$out" "unchanged inbox stays silent without a temporary file"
+assert_eq "" "$(cat "$sandbox/rm-calls")" "hook never calls rm"
+assert_eq "" "$(ls -A "$hook_tmp")" "hook leaves nothing in TMPDIR"
+
 finish_tests inbox-awareness-hook
