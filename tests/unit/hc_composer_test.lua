@@ -29,6 +29,25 @@ eq('empty', 'antigravity', agy(''), 'agy prompt only')
 eq('empty', 'codex', codex(''), 'codex prompt only')
 eq('empty', 'codex', codex('Ask Codex to do anything'), 'codex known placeholder')
 eq('empty', 'grok', grok(''), 'grok prompt only')
+-- Antigravity shows its permission mode as a placeholder in an empty composer
+-- (shift+tab cycles the four; strings from Antigravity CLI 1.5.19).
+local agy_modes = {
+	'Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+	'Accept-edits mode: file edits auto-approved (shift+tab to cycle)',
+	'Plan mode: research & plan only (shift+tab to cycle)',
+	'Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)',
+}
+for _, mode in ipairs(agy_modes) do eq('empty', 'antigravity', agy(' ' .. mode), 'agy placeholder: ' .. mode) end
+-- The screen a fresh Antigravity CLI 1.5.19 terminal showed (captured with hc read).
+eq('empty', 'antigravity', table.concat({
+	'      ▄▀▀▄        Antigravity CLI 1.5.19',
+	'   ▄▀▀    ▀▀▄     ~/Code/hulk',
+	'',
+	string.rep('─', 120),
+	'> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+	string.rep('─', 120),
+	'? for shortcuts                                                       auto · Gemini 4 Neon · high',
+}, '\n'), 'agy fresh screen')
 
 -- Anything typed (or a placeholder that plain text cannot prove is one) is a possible draft.
 eq('text', 'claude-code', claude('push it'), 'claude text: draft or suggestion, indistinguishable')
@@ -36,6 +55,10 @@ eq('text', 'claude-code', claude('first line', '  second line\n'), 'claude multi
 eq('text', 'claude-code', claude('', '  typed after a newline\n'), 'claude draft whose first row is blank')
 eq('text', 'antigravity', agy(' half typed'), 'agy draft')
 eq('text', 'antigravity', 'reply\n──────────\n>\n  typed after a newline\n──────────\n', 'agy draft whose first row is blank')
+eq('text', 'antigravity', agy(' Auto mode: edits & safe commands auto-approved (shift+tab to cycle) and more'), 'agy: only an exact placeholder is empty')
+eq('text', 'antigravity', agy(' Auto mode: edits & safe commands'), 'agy: a partial placeholder is a draft')
+eq('text', 'antigravity', agy(' Ask Codex to do anything'), "agy: another agent's placeholder is a draft")
+eq('text', 'codex', codex('Auto mode: edits & safe commands auto-approved (shift+tab to cycle)'), "codex: agy's placeholder is a draft")
 eq('text', 'codex', codex('fix the build'), 'codex draft')
 eq('text', 'codex', codex('Ask Codex to do anything else'), 'codex: only the exact placeholder is empty')
 eq('text', 'codex', codex('', '  continuation'), 'codex multi-row draft')

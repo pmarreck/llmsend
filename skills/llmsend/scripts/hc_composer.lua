@@ -1,7 +1,7 @@
 -- Plain-text composer check for herdr-core terminals.
 --
 -- `hc read` gives a screen as plain text with no styling, so a dim placeholder cannot be
--- told from text a person typed. herdr-core's own send guard holds only 60 seconds after
+-- told from text a person typed. herdr-core's own send guard holds only draft_wait seconds after
 -- a person's last key and then pastes onto an unsent draft and presses Enter (live test,
 -- 2026-11-28). So this check is deliberately conservative: a composer is "empty" only
 -- when the agent's known layout shows nothing after its prompt (or one exact, known
@@ -23,7 +23,17 @@ local function starts(s, prefix) return trim(s):sub(1, #prefix) == prefix end
 M.kinds = { ['claude-code'] = 'claude', claude = 'claude', codex = 'codex', grok = 'grok', antigravity = 'agy' }
 
 local prompts = { claude = '❯', agy = '>', codex = '›', grok = '│' }
-local placeholders = { codex = { ['Ask Codex to do anything'] = true } }
+-- Exact placeholder texts an empty composer shows. Antigravity shows its permission mode
+-- (shift+tab cycles these four; Antigravity CLI 1.5.19).
+local placeholders = {
+	codex = { ['Ask Codex to do anything'] = true },
+	agy = {
+		['Auto mode: edits & safe commands auto-approved (shift+tab to cycle)'] = true,
+		['Accept-edits mode: file edits auto-approved (shift+tab to cycle)'] = true,
+		['Plan mode: research & plan only (shift+tab to cycle)'] = true,
+		['Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)'] = true,
+	},
+}
 
 local function rows(text)
 	local out = {}
@@ -64,8 +74,8 @@ function M.state(agent, text)
 		if not starts(below, '╰') then return 'text', 'composer spans several rows' end
 	elseif kind == 'codex' then
 		if trim(below) ~= '' then return 'text', 'composer spans several rows' end
-		if placeholders.codex[body] then return 'empty', 'known placeholder' end
 	end
+	if placeholders[kind] and placeholders[kind][body] then return 'empty', 'known placeholder' end
 	if body == '' then return 'empty', 'prompt only' end
 	return 'text', 'composer holds text (possibly a draft)'
 end
