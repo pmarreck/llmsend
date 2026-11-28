@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# hc-notify (notify-session's herdr-core backend) against a fake hc: target resolution,
+# the plain notice, and --wake through `hc send --if idle` with once-per-note claims.
+set -u
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$root/tests/testlib"
+
+hcn="$root/skills/llmsend/scripts/hc-notify"
+notify="$root/skills/llmsend/scripts/notify-session"
+sandbox="$(mktemp -d "${TMPDIR:-/tmp}/llmsend-hc.XXXXXX")"
+trap 'rm -rf -- "$sandbox"' EXIT
+calls="$sandbox/hc.calls"
+fake="$sandbox/hc"
+project="$sandbox/project"
+mkdir -p "$project/inbox" "$sandbox/other/inbox"
+
+# Fake hc: `ls` answers from a fixture; `send` records its arguments and exits with
+# LLMSEND_TEST_SEND_STATUS (0 sent, 10 status mismatch, other: uncertain).
+printf '#!%s\n' "$(command -v bash)" >"$fake"
+cat >>"$fake" <<'SH'
+set -u
+case $1 in
+	ls) cat "$LLMSEND_TEST_LS" ;;
+	send) shift; printf '%s\n' "$*" >>"$LLMSEND_TEST_CALLS"
+		case ${LLMSEND_TEST_SEND_STATUS:-0} in
+			0) echo '{"started":null,"status":"working","turn":4}' ;;
+			10) echo '{"error":{"kind":"status_mismatch","message":"t5 is working, not idle"}}' ;;
+		esac
+		exit "${LLMSEND_TEST_SEND_STATUS:-0}" ;;
+	*) exit 99 ;;
+esac
+SH
+chmod +x "$fake"
+jq -cn --arg p "$project" --arg o "$sandbox/other" '{terminals: [
+	{address:"t5", state:"live", agent:"claude-code", status:"idle", cwd:$p, where:"proj / AI"},
+	{address:"t6", state:"live", agent:"bash", status:null, cwd:$p, where:"proj / CLI"},
+	{address:"t7", state:"live", agent:"codex", status:"idle", cwd:$o, where:"twin / AI"},
+	{address:"t8", state:"live", agent:"claude-code", status:"idle", cwd:$o, where:"twin / AI 2"},
+	{address:"t9", state:"finished", agent:"claude-code", status:null, cwd:$o, where:"gone / AI"}]}' >"$sandbox/ls.json"
+export LLMSEND_HC="$fake" LLMSEND_TEST_LS="$sandbox/ls.json" LLMSEND_TEST_CALLS="$calls" LLMSEND_WAKE_STATE="$sandbox/state"
+: >"$calls"
+printf -- '---\n{}\n---\nhello\n' >"$project/inbox/2026-01-01-from-a-hi.frontmatter.md"
+note="$project/inbox/2026-01-01-from-a-hi.frontmatter.md"
+
+# A plain notice resolves the agent (by space name) and says the note is the delivery.
+"$hcn" proj 'New note' >"$sandbox/out" 2>"$sandbox/err"
+assert_eq 0 "$?" "notice succeeds"
+assert_contains "$(cat "$sandbox/err")" 'no notification API; the inbox note is the delivery for proj (t5)' "notice names the resolved terminal"
+assert_eq '' "$(cat "$calls")" "a notice types nothing"
+
+# Unknown, ambiguous, shell-only and finished targets are refused.
+"$hcn" nobody 'x' 2>/dev/null; assert_eq 1 "$?" "unknown target refused"
+"$hcn" twin 'x' 2>"$sandbox/err"; assert_eq 1 "$?" "ambiguous space refused"
+assert_contains "$(cat "$sandbox/err")" 'names 2 herdr-core agents' "ambiguity explained"
+"$hcn" t6 'x' 2>/dev/null; assert_eq 1 "$?" "a shell is not an agent"
+"$hcn" gone 'x' 2>/dev/null; assert_eq 1 "$?" "a finished terminal is not live"
+"$hcn" -x 'x' 2>/dev/null; assert_eq 2 "$?" "option-shaped target rejected"
+
+# --wake: a note in the agent's own inbox is pointed at once, through hc send --if idle.
+out="$("$hcn" t5 --wake "$note")"
+assert_eq 0 "$?" "wake submits"
+assert_eq submitted "$(jq -r .status <<<"$out")" "wake reports submission"
+assert_eq "--if idle --json t5 📬 LLMsend note for you: read and process $note" "$(sed -n 1p "$calls")" "wake types only if idle, a one-line pointer"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq already-attempted "$(jq -r .status <<<"$out")" "the same note is not sent twice"
+assert_eq 1 "$(wc -l <"$calls" | tr -d ' ')" "no second send"
+
+# A busy agent defers: nothing typed, and a later attempt is allowed.
+printf 'second\n' >>"$note"
+out="$(LLMSEND_TEST_SEND_STATUS=10 "$hcn" proj --wake "$note")"
+assert_eq 3 "$?" "busy agent defers"
+assert_eq deferred "$(jq -r .status <<<"$out")" "deferral reported"
+assert_contains "$(jq -r .reason <<<"$out")" 'not idle' "deferral says why"
+out="$("$hcn" proj --wake "$note")"
+assert_eq submitted "$(jq -r .status <<<"$out")" "a deferred note may be retried"
+
+# An uncertain outcome keeps the claim, so the note is never re-sent blindly.
+printf 'third\n' >>"$note"
+out="$(LLMSEND_TEST_SEND_STATUS=5 "$hcn" proj --wake "$note")"
+assert_eq 4 "$?" "uncertain outcome"
+assert_eq unconfirmed "$(jq -r .status <<<"$out")" "uncertainty reported"
+out="$("$hcn" proj --wake "$note")"
+assert_eq already-attempted "$(jq -r .status <<<"$out")" "no blind resend after uncertainty"
+
+# Only a Markdown note in the recipient's own inbox; --dry-run types nothing.
+before="$(wc -l <"$calls" | tr -d ' ')"
+printf 'x\n' >"$sandbox/other/inbox/n.md"
+"$hcn" t5 --wake "$sandbox/other/inbox/n.md" >/dev/null; assert_eq 1 "$?" "another project's note refused"
+"$hcn" t5 --wake "$project/inbox/missing.md" >/dev/null; assert_eq 1 "$?" "missing note refused"
+printf 'y\n' >"$project/inbox/fresh.md"
+out="$("$hcn" t5 --wake "$project/inbox/fresh.md" --dry-run)"
+assert_eq dry-run "$(jq -r .status <<<"$out")" "dry run reported"
+"$hcn" t5 --wake "$project/inbox/fresh.md" --timeout 0 >/dev/null 2>&1; assert_eq 2 "$?" "timeout bounds enforced"
+assert_eq "$before" "$(wc -l <"$calls" | tr -d ' ')" "refusals and dry runs type nothing"
+
+# notify-session hands a herdr-core caller to this backend; outside both servers it refuses.
+HERDR_ENV= HC_TERMINAL_SOCKET=/run/fake.sock "$notify" proj 'Note' 2>"$sandbox/err"
+assert_eq 0 "$?" "notify-session uses herdr-core inside its terminal"
+assert_contains "$(cat "$sandbox/err")" 'delivery for proj (t5)' "dispatched to hc-notify"
+HERDR_ENV= LLMSEND_BACKEND=hc "$notify" proj 'Note' 2>/dev/null
+assert_eq 0 "$?" "LLMSEND_BACKEND=hc selects herdr-core"
+HERDR_ENV= "$notify" proj 'Note' 2>/dev/null
+assert_eq 1 "$?" "outside both servers notify-session still refuses"
+
+finish_tests hc-notify

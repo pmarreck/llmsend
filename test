@@ -26,6 +26,7 @@ for test_file in \
 	"$root/tests/unit/inbox_monitor_test" \
 	"$root/tests/unit/write_note_test" \
 	"$root/tests/unit/notify_session_test" \
+	"$root/tests/unit/hc_notify_test" \
 	"$root/tests/unit/herdr_wake_test" \
 	"$root/tests/unit/inbox_reminder_test" \
 	"$root/tests/integration/inbox_reminder_test" \

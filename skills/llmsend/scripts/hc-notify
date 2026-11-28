@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# notify-session's herdr-core backend.
+#
+# herdr-core has no notification API, so a plain notice says the durable inbox note is
+# the delivery. --wake submits a one-line pointer to an inbox note with
+# `hc send --if idle`: herdr-core holds it while a person's draft is unfinished and types
+# nothing unless the agent is idle. A note is attempted once per terminal; a refusal
+# (agent busy, terminal gone) types nothing and may be retried, while an uncertain
+# outcome is never re-sent blindly.
+set -u
+umask 077
+
+HC=${LLMSEND_HC:-hc}
+STATE=${LLMSEND_WAKE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-wake/hc}
+
+usage() {
+	printf '%s\n' \
+		'Usage: hc-notify AGENT MESSAGE' \
+		'       hc-notify AGENT --wake NOTE_PATH [--timeout SECONDS] [--dry-run]' \
+		'AGENT is a herdr-core terminal address, its name, or its space name.' \
+		'Wake prints JSON. Exit 3: deferred (nothing typed); 4: outcome uncertain.'
+}
+
+json() { jq -cn "$@"; }
+
+target=${1:-}
+case $target in -h | --help) usage; exit 0 ;; esac
+if [[ -z $target || $target == -* || $target == *[$'\r\n']* ]]; then
+	printf 'invalid agent target\n' >&2; exit 2
+fi
+shift
+
+# The one live agent terminal TARGET names: its address, its name, or its space (the part
+# of `where` before " / "). Shells are not agents.
+listing=$("$HC" ls --json 2>/dev/null) || { printf 'herdr-core is not answering (hc ls)\n' >&2; exit 1; }
+matches=$(jq -c --arg t "$target" '[.terminals[] | select(.state == "live")
+	| select(.agent != null and (.agent | IN("bash", "zsh", "sh", "fish", "dash", "nu") | not))
+	| select(.address == $t or .name == $t or ((.where // "") | split(" / ")[0]) == $t)]' <<<"$listing")
+count=$(jq length <<<"$matches")
+if [[ $count != 1 ]]; then
+	if [[ $count == 0 ]]; then printf 'no live herdr-core agent named %s\n' "$target" >&2
+	else printf '%s names %s herdr-core agents; use a terminal address\n' "$target" "$count" >&2; fi
+	exit 1
+fi
+address=$(jq -r '.[0].address' <<<"$matches")
+cwd=$(jq -r '.[0].cwd // ""' <<<"$matches")
+
+if [[ ${1:-} != --wake ]]; then
+	[[ $# -eq 1 && -n $1 && $1 != *[$'\r\n']* ]] || { usage >&2; exit 2; }
+	printf 'herdr-core has no notification API; the inbox note is the delivery for %s (%s)\n' "$target" "$address" >&2
+	exit 0
+fi
+
+note=${2:-} timeout=60 dry=0
+shift 2 || { usage >&2; exit 2; }
+while (($#)); do
+	case $1 in
+		--timeout) timeout=${2:-}; shift ;;
+		--dry-run) dry=1 ;;
+		*) usage >&2; exit 2 ;;
+	esac
+	shift
+done
+awk -v t="$timeout" 'BEGIN { exit !(t + 0 >= 0.25 && t + 0 <= 300) }' || { printf 'timeout must be between 0.25 and 300 seconds\n' >&2; exit 2; }
+
+# Only a Markdown note directly in the recipient's own inbox can be pointed at.
+note_real=$(realpath -e -- "$note" 2>/dev/null) && [[ -f $note_real ]] || {
+	json --arg n "$note" '{status:"error", reason:"note is not a regular file", note:$n}'; exit 1; }
+inbox_real=$(realpath -e -- "$cwd/inbox" 2>/dev/null) || inbox_real=''
+if [[ -z $inbox_real || ${note_real%/*} != "$inbox_real" || $note_real != *.md ]]; then
+	json --arg n "$note_real" --arg t "$address" '{status:"error", reason:"note is not a Markdown note in the agent'"'"'s inbox", note:$n, terminal:$t}'
+	exit 1
+fi
+
+key=$({ printf '%s\n' "$address"; cat -- "$note_real"; } | sha256sum | cut -c1-32)
+record="$STATE/$key"
+if [[ -e $record ]]; then
+	json --arg n "$note_real" --arg t "$address" '{status:"already-attempted", note:$n, terminal:$t}'; exit 0
+fi
+if ((dry)); then
+	json --arg n "$note_real" --arg t "$address" '{status:"dry-run", note:$n, terminal:$t}'; exit 0
+fi
+
+# Claim before typing: after a crash the outcome is uncertain and must not be repeated.
+mkdir -p "$STATE"
+json --arg n "$note_real" --arg t "$address" --arg when "$(date -Iseconds)" '{note:$n, terminal:$t, when:$when}' >"$record"
+pointer="📬 LLMsend note for you: read and process $note_real"
+limit=$(awk -v t="$timeout" 'BEGIN { printf "%d", t + 5.999 }')
+reply=$(timeout "$limit" "$HC" send --if idle --json "$address" "$pointer" 2>&1)
+rc=$?
+case $rc in
+	0)
+		json --arg n "$note_real" --arg t "$address" '{status:"submitted", note:$n, terminal:$t}'; exit 0 ;;
+	3 | 10)
+		# not_found or status_mismatch: herdr-core typed nothing, so a later attempt is safe.
+		command rm -f -- "$record"
+		json --arg n "$note_real" --arg t "$address" --arg r "$(jq -r '.error.message // empty' <<<"$reply" 2>/dev/null)" \
+			'{status:"deferred", reason:$r, note:$n, terminal:$t}'
+		exit 3 ;;
+	*)
+		json --arg n "$note_real" --arg t "$address" --arg r "hc send exited $rc: $reply" \
+			'{status:"unconfirmed", reason:$r, note:$n, terminal:$t}'
+		exit 4 ;;
+esac

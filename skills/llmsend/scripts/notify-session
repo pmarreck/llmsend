@@ -11,7 +11,8 @@ usage() {
 		'Default: human notification only. --wake: guarded input for an existing inbox note.' \
 		'Wake outputs JSON. Exit 3: deferred; 4: submission unconfirmed; 0: inspect status.' \
 		'Timeout defaults to 60 seconds (0.25..300); never clears a human draft.' \
-		'Requires HERDR_ENV=1, or explicit service mode with an operator-owned private socket.'
+		'Requires HERDR_ENV=1 (Herdr TUI), a herdr-core terminal (HC_TERMINAL_SOCKET) or' \
+		'LLMSEND_BACKEND=hc, or explicit TUI service mode with an operator-owned private socket.'
 }
 
 case "${1:-}" in
@@ -22,8 +23,17 @@ case "${1:-}" in
 		;;
 esac
 
+script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+
+# Outside the Herdr TUI, inside a herdr-core terminal (or with LLMSEND_BACKEND=hc), the
+# herdr-core backend answers. Explicit service mode belongs to the TUI.
+case " $* " in *' --service-socket '*) service_mode=1 ;; *) service_mode=0 ;; esac
+if [ "${HERDR_ENV:-}" != 1 ] && [ "$service_mode" = 0 ] &&
+	{ [ -n "${HC_TERMINAL_SOCKET:-}" ] || [ "${LLMSEND_BACKEND:-}" = hc ]; }; then
+	exec "$script_dir/hc-notify" "$@"
+fi
+
 if [ "${2:-}" = --wake ]; then
-	script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 	exec luajit "$script_dir/herdr_wake_cli.lua" "$@"
 fi
 

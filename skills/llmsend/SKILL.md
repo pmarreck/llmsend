@@ -21,6 +21,26 @@ for now. Do not recommend or use it as a delivery, notification or wake fallback
 Use the durable inbox and native application/Herdr routes documented here;
 if those routes are unavailable, retain the note and report the limitation.
 
+## herdr-core
+
+Project agents now run in herdr-core (`hc`), the runtime behind the Herdr
+desktop and phone apps (Peter, 2026-11-28). The Herdr TUI workflow below still
+applies inside a TUI session. Inside an hc terminal (`HC_TERMINAL_SOCKET` is
+set), `scripts/notify-session` uses its herdr-core backend, `scripts/hc-notify`:
+
+- Name an agent by its terminal address (`t5`), its name, or its space; `hc ls`
+  shows each terminal's `where` as `space / tab`. Shells are not agents, and an
+  ambiguous space name is refused.
+- herdr-core has no notification API, so a plain notice reports that the durable
+  note is the delivery.
+- `--wake NOTE` submits a one-line pointer with `hc send --if idle`. herdr-core
+  holds it while a person's draft is unfinished and types nothing unless the
+  agent is idle (exit 3, deferred, safe to retry). Each note is attempted once
+  per terminal; an uncertain outcome (exit 4) is never re-sent blindly. The
+  authorization rules for terminal wakes below still apply.
+- `LLMSEND_BACKEND=hc` selects this backend for a process outside an hc
+  terminal. Never set `HERDR_ENV` or `HC_TERMINAL_SOCKET` by hand.
+
 ## Delivery invariant
 
 Resolve the intended reader before choosing the transport. This skill's inbox
@@ -60,8 +80,8 @@ agent-directed message must have a durable note.
 - Keep one project per named Herdr workspace; normally its label and live agent
   name equal the project directory basename. Match canonical cwd too. Workspace
   labels, live agent names and native conversation IDs are different identities.
-- Before Herdr controls, verify `test "${HERDR_ENV:-}" = 1` and read
-  `herdr --skill` for the installed contract. Outside the intended Herdr session,
+- Before Herdr TUI controls, verify `test "${HERDR_ENV:-}" = 1` and read
+  `herdr --skill` for the installed contract; for herdr-core, see above. Outside the intended Herdr session,
   durable notes remain available; do not fabricate context variables or attach
   to another client's focused session to deliver a notice.
 - Install the complete Claude plugin, including its always-on inbox monitor.
