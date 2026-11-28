@@ -112,6 +112,27 @@ assert_contains "$(jq -r .reason <<<"$out")" 'not idle' "deferral says why"
 out="$("$hcn" proj --wake "$note")"
 assert_eq submitted "$(jq -r .status <<<"$out")" "a deferred note may be retried"
 
+# A "done" agent finished its turn and waits at its prompt (nobody has looked yet).
+# herdr-core's --if takes only idle or working, so it gets the pointer without --if,
+# still behind the two empty composer reads and herdr-core's draft hold.
+with_status() { jq --arg s "$1" '(.terminals[] | select(.address == "t5") | .status) = $s' "$sandbox/ls.json" >"$sandbox/ls-$1.json"; }
+printf 'after done\n' >>"$note"; reset_screens; with_status done
+before=$(sends)
+out="$(LLMSEND_TEST_LS="$sandbox/ls-done.json" "$hcn" t5 --wake "$note")"
+assert_eq 0 "$?" "a done agent is woken"
+assert_eq "--json t5 📬 LLMsend note for you: read and process $note" "$(tail -n 1 "$calls")" "a done agent gets the pointer without --if"
+# Working or blocked agents defer before anything is typed or claimed.
+for st in working blocked; do
+	printf 'while %s\n' "$st" >>"$note"; reset_screens; with_status "$st"
+	before=$(sends)
+	out="$(LLMSEND_TEST_LS="$sandbox/ls-$st.json" "$hcn" t5 --wake "$note")"
+	assert_eq 3 "$?" "a $st agent defers"
+	assert_contains "$(jq -r .reason <<<"$out")" "t5 is $st" "the $st deferral says why"
+	assert_eq "$before" "$(sends)" "nothing typed at a $st agent"
+done
+out="$("$hcn" t5 --wake "$note")"
+assert_eq submitted "$(jq -r .status <<<"$out")" "a note deferred for status may be retried"
+
 # An uncertain outcome keeps the claim, so the note is never re-sent blindly.
 printf 'third\n' >>"$note"
 out="$(LLMSEND_TEST_SEND_STATUS=5 "$hcn" proj --wake "$note")"

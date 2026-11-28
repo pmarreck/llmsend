@@ -33,12 +33,15 @@ set), `scripts/notify-session` uses its herdr-core backend, `scripts/hc-notify`:
   ambiguous space name is refused.
 - herdr-core has no notification API, so a plain notice reports that the durable
   note is the delivery.
-- `--wake NOTE` submits a one-line pointer with `hc send --if idle`, which
-  types nothing unless the agent is idle. herdr-core's own draft guard is not
+- `--wake NOTE` submits a one-line pointer to an agent that is idle (`hc send
+  --if idle`, checked atomically) or done (its turn finished and nobody has
+  looked yet; `--if` takes only idle or working, so that send has no `--if`).
+  Working and blocked agents defer. herdr-core's own draft guard is not
   enough: it holds a send only until 60 seconds (`draft_wait`) after a person's
   last key, then pastes onto an unsent draft and presses Enter (live test,
   2026-11-28). So a wake first needs two plain-text reads showing an empty
-  composer: the prompt alone, or Codex's exact placeholder. Any other text
+  composer: the prompt alone, or an exact known placeholder (Codex's, or the
+  permission mode Antigravity shows). Any other text
   (a draft, or a suggestion plain text cannot tell from one), an unknown agent
   or layout defers. The send is then canceled well inside the hold
   (`draft_wait` minus 10 s, at most `--timeout`); a canceled send was never

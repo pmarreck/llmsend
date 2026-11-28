@@ -2,8 +2,9 @@
 # notify-session's herdr-core backend.
 #
 # herdr-core has no notification API, so a plain notice says the durable inbox note is
-# the delivery. --wake submits a one-line pointer to an inbox note with
-# `hc send --if idle`, which types nothing unless the agent is idle.
+# the delivery. --wake submits a one-line pointer to an inbox note to an agent that is
+# idle (`hc send --if idle`, checked atomically) or done (its turn finished and nobody has
+# looked yet; `--if` cannot express that, so the composer reads below guard it).
 #
 # herdr-core's own draft guard is not enough: `hc send` holds only until 60 seconds
 # (config draft_wait) after a person's last key, then pastes onto an unsent draft and
@@ -114,11 +115,22 @@ if ((dry)); then
 	json --arg n "$note_real" --arg t "$address" '{status:"dry-run", composer:"empty", note:$n, terminal:$t}'; exit 0
 fi
 
+# The agent's status right before typing. An idle agent is sent to with `--if idle`, which
+# herdr-core checks atomically. A "done" agent finished its turn and waits at its prompt
+# (only nobody has looked yet); `--if` takes only idle or working, so it is sent to
+# without one, still behind the empty composer reads above and herdr-core's draft hold.
+status=$("$HC" ls --json 2>/dev/null | jq -r --arg a "$address" 'first(.terminals[]? | select(.address == $a) | .status) // empty' 2>/dev/null)
+case $status in
+	idle) guard=(--if idle) ;;
+	done) guard=() ;;
+	*) defer "$address is ${status:-in an unknown state}, not idle or done" ;;
+esac
+
 # Claim before typing: after a crash the outcome is uncertain and must not be repeated.
 mkdir -p "$STATE"
 json --arg n "$note_real" --arg t "$address" --arg when "$(date -Iseconds)" '{note:$n, terminal:$t, when:$when}' >"$record"
 pointer="📬 LLMsend note for you: read and process $note_real"
-reply=$(timeout "$bound" "$HC" send --if idle --json "$address" "$pointer" 2>&1)
+reply=$(timeout "$bound" "$HC" send "${guard[@]}" --json "$address" "$pointer" 2>&1)
 rc=$?
 if ((rc == 124)); then
 	# Canceled by our bound: herdr-core cancels a held send before typing. Confirm the
