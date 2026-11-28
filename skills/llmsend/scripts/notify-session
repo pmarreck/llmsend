@@ -30,7 +30,8 @@ script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 case " $* " in *' --service-socket '*) service_mode=1 ;; *) service_mode=0 ;; esac
 if [ "${HERDR_ENV:-}" != 1 ] && [ "$service_mode" = 0 ] &&
 	{ [ -n "${HC_TERMINAL_SOCKET:-}" ] || [ "${LLMSEND_BACKEND:-}" = hc ]; }; then
-	exec "$script_dir/hc-notify" "$@"
+	# The current interpreter, so the packaged helper needs no /usr/bin/env.
+	exec "$BASH" "$script_dir/hc-notify" "$@"
 fi
 
 if [ "${2:-}" = --wake ]; then

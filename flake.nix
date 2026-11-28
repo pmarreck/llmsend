@@ -25,7 +25,9 @@
             name = "llmsend-notify-session";
             # Herdr must be the caller's session-aware installed client. Do not
             # pull a second server version into this notification wrapper.
-            runtimeInputs = [ pkgs.coreutils wakeLua ];
+            # jq and gawk serve the herdr-core backend (hc-notify); hc itself
+            # comes from LLMSEND_HC or the caller's PATH, like herdr.
+            runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.gawk wakeLua ];
             text = ''
               export LLMSEND_SCRIPT_DIR=${./skills/llmsend/scripts}
             '' + builtins.readFile ./skills/llmsend/scripts/notify-session;
@@ -61,6 +63,27 @@
         let packages = packagesFor pkgs;
         in {
           package = packages.default;
+          # The packaged helper reaches its herdr-core backend with no inherited
+          # PATH (as under a system service) and submits a wake through hc.
+          notify-session-hc = pkgs.runCommand "llmsend-notify-session-hc" { } ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME/p/inbox"
+            printf 'note\n' > "$HOME/p/inbox/n.md"
+            cat > hc <<EOF
+            #!${pkgs.bash}/bin/bash
+            case \$1 in
+              ls) printf '{"terminals":[{"address":"t5","state":"live","agent":"codex","status":"idle","cwd":"%s","where":"p / AI"}]}' "$HOME/p" ;;
+              send) printf '%s\n' "\$*" > "$TMPDIR/sent"; echo '{"turn":1}' ;;
+            esac
+            EOF
+            chmod +x hc
+            result="$(${pkgs.coreutils}/bin/env -i HOME="$HOME" LLMSEND_BACKEND=hc LLMSEND_HC="$PWD/hc" \
+              LLMSEND_WAKE_STATE="$TMPDIR/state" ${packages.notifySession}/bin/llmsend-notify-session \
+              p --wake "$HOME/p/inbox/n.md")"
+            test "$(${pkgs.jq}/bin/jq -r .status <<< "$result")" = submitted
+            ${pkgs.gnugrep}/bin/grep -q -- '--if idle --json t5' "$TMPDIR/sent"
+            touch "$out"
+          '';
           test = pkgs.stdenvNoCC.mkDerivation {
             pname = "llmsend-tests";
             version = "0.1.0";
