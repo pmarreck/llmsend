@@ -420,8 +420,6 @@ or reconstruct a draft from rendered text even after an hour of inactivity.
 ## Cross-machine guardrails
 
 - Send in small batches; never broadcast across the fleet.
-- Use `jj --ignore-working-copy` for scripted Jujutsu reads to avoid watchman
-  snapshots and lock contention.
 - Treat the machine with the canonical working copy as the project's home box.
 - A missing session does not invalidate a successfully written inbox note.
 - A network failure can occur after durable delivery; verify the remote inbox
