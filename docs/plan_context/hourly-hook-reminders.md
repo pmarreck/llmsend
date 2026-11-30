@@ -16,6 +16,8 @@ editing or restoring a file does not establish when it was delivered.
   parsing. The corrected hook passes those regressions and the full `./test`.
 - `nix build --no-link`, skill validation, and Claude plugin validation pass.
   Plugin validation reports an optional listing-icon warning.
+- Exact pushed revision `9fd55a7` passed both Mechatron package and test checks;
+  the coordinator independently confirmed that result.
 - Eight isolated mutants are detected: strict rather than inclusive deadline,
   failure to restart after a reminder, immediate old-state reminder, failure to
   restart after a change notice, choosing newest timestamp, ignoring sender
