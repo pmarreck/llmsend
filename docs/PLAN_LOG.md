@@ -116,3 +116,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 ## Retired 2026-11-29
 
 - [x] [Current] Recognize unboxed Codex prompts and explain deferred wakes (done 2026-09-10 EDT; f9e92aa).
+
+## Retired 2026-11-30
+
+- [x] [Current] Clarify human-versus-agent routing in the shared skill (done 2026-09-16; retained history in docs/PLAN_LOG.md).

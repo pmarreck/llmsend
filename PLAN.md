@@ -4,6 +4,7 @@ Completed work and its validation evidence are preserved in [docs/PLAN_LOG.md](d
 
 ## Current
 
+- [x] Owner request (via orchestrator): remind the agent to check off or update PLAN when a handled note leaves the inbox; inbox-awareness-hook names the note by subject and sender when the root has a PLAN.md, also outside Git; 30 new assertions, four mutants killed, and the reminder reached this live Claude session when its note was Trashed (done 2026-11-30 13:49 EST; commit 53bb381).
 - [x] Recognize Codex's right-aligned warning count (`⚠ 2 warnings · f2 to view`) on the shortcut footer in the Herdr TUI wake parser, rejecting every other suffix; 23 new assertions, three mutants killed, mechatron-prime's 5-case regression passes (done 2026-11-29 22:34 EST; commit 0568ee1; context: docs/plan_context/codex-shortcut-footer.md).
 - [x] Verify Hulk's write-note fix (45a745b): the unlink mutant fails 6 assertions, the fix passes, and no temporary note reached the Trash after 22:26:20; inventory of 383 leftovers reported to the orchestrator, none deleted (done 2026-11-29 22:33 EST).
 - [x] Exclude Collie/walky-talky from messaging guidance; remove installed global instruction blocks with backups and preserve inbox/native/Herdr routes; complete Nix test suite passes. (done 2026-10-27 21:03 EDT)
@@ -13,4 +14,3 @@ Completed work and its validation evidence are preserved in [docs/PLAN_LOG.md](d
 - [x] Coordinate one declarative reminder runtime and verify a single recipient readback, runtime health and next-due status before marking deployment complete; real traffic replaced the canary: an idle recipient got one native reminder at its deadline, its transcript shows the turn acting on both notes, the inbox drained in two minutes; system-switch activation stays with the machine administrator (context: docs/plan_context/reminder-pilot.md; done 2026-11-29 22:37 EST).
 - [x] Recognize the observed Codex shortcut footer without accepting unknown lifecycle states or weakening draft/resize protections; full suite and Nix package/test checks pass (done 2026-10-09 23:38 EDT; context: docs/plan_context/codex-shortcut-footer.md).
 - [x] Review outstanding documentation and housekeeping; full suite, Nix build/checks, skill/plugin validation and plan lint passed (done 2026-09-27 16:06 EDT).
-- [x] Clarify human-versus-agent routing in the shared skill (done 2026-09-16; retained history in docs/PLAN_LOG.md).
