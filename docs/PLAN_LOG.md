@@ -112,3 +112,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
   the tailnet. (2026-07-17 10:10 EDT)
   - Curiosity poke: how should an unknown or temporarily obscured foreground
     process fall back without risking a recipient's real draft?
+
+## Retired 2026-11-29
+
+- [x] [Current] Recognize unboxed Codex prompts and explain deferred wakes (done 2026-09-10 EDT; f9e92aa).
