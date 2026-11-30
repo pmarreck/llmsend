@@ -120,3 +120,4 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 ## Retired 2026-11-30
 
 - [x] [Current] Clarify human-versus-agent routing in the shared skill (done 2026-09-16; retained history in docs/PLAN_LOG.md).
+- [x] [Current] Review outstanding documentation and housekeeping; full suite, Nix build/checks, skill/plugin validation and plan lint passed (done 2026-09-27 16:06 EDT).
