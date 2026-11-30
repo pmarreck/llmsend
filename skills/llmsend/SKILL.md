@@ -339,8 +339,12 @@ session or run `/reload-plugins` after installing or updating the plugin.
   note's subject and sender (never its body), under
   `${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-inbox-awareness`.
 
-The root is the Git toplevel or, outside a repository, the working directory,
-so an orchestrator workspace with `inbox/` and `PLAN.md` side by side works.
+The root is the Git toplevel. Outside a repository it is the nearest directory
+at or above the working directory that holds `inbox/` or `PLAN.md` (never
+`$HOME` or `/` reached by walking up; with no match, the working directory). An
+orchestrator workspace with `inbox/` and `PLAN.md` side by side therefore keeps
+one root while its session works in `inbox/` or `docs/`, and a nested
+directory with its own `PLAN.md` stays a root of its own.
 The hook always exits 0: it advises and never blocks a prompt or tool call.
 
 Wire this command into both agents' `UserPromptSubmit` and `PostToolUse` hooks:

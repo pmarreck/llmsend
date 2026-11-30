@@ -90,6 +90,25 @@ departed_notes() {
 		<(printf '%s\n' "$manifest") <(printf '%s\n' "$previous")
 }
 
+# Outside Git, the root is the nearest directory at or above cwd that holds inbox/
+# or PLAN.md, so a session working in <root>/inbox or <root>/docs shares one root.
+# The walk never adopts HOME or / as a root; with no match the root is cwd.
+plain_root() {
+	local start dir parent
+	start="$(cd -- "$1" 2>/dev/null && pwd)" || start="$1"
+	dir="$start"
+	while :; do
+		if [ -d "$dir/inbox" ] || [ -f "$dir/PLAN.md" ]; then
+			printf '%s\n' "$dir"
+			return 0
+		fi
+		parent="${dir%/*}"
+		[ -n "$parent" ] && [ "$parent" != "$dir" ] && [ "$parent" != "${HOME:-}" ] || break
+		dir="$parent"
+	done
+	printf '%s\n' "$start"
+}
+
 main() {
 	command -v jq >/dev/null 2>&1 || return 0
 	command -v cksum >/dev/null 2>&1 || return 0
@@ -106,7 +125,7 @@ main() {
 	[ -n "$cwd" ] || cwd="$PWD"
 	[ -d "$cwd" ] || return 0
 	root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || true)"
-	[ -n "$root" ] || root="$cwd"
+	[ -n "$root" ] || root="$(plain_root "$cwd")"
 	inbox="$root/inbox"
 
 	state_dir="${LLMSEND_HOOK_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-inbox-awareness}"

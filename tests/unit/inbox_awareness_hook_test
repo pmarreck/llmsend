@@ -185,6 +185,40 @@ assert_eq "" "$out" "a legacy state file upgrades without repeating the pending 
 mv -- "$handled" "$sandbox/handled/upgraded.md"
 out="$(run_plan_hook)"
 assert_contains "$out" 'Upgraded note' "a note pending across the upgrade is reminded when handled"
+
+# Outside Git, a session often runs from a subdirectory of its root. Walk up to the
+# nearest directory holding inbox/ or PLAN.md, so every cwd shares one root and state.
+run_from() {
+	jq -cn --arg cwd "$1" '{session_id:"session-2",hook_event_name:"PostToolUse",cwd:$cwd}' \
+		| env LLMSEND_HOOK_STATE_DIR="$sandbox/plan-state" HOME="$sandbox" "$hook" 2>> "$errors"
+}
+mkdir -p "$plain/docs/x"
+for sub in inbox docs/x; do
+	write_note "$handled" "Handled from $sub" 'turing'
+	out="$(run_from "$plain")"
+	assert_contains "$out" "$handled" "a note is pending before handling from $sub"
+	mv -- "$handled" "$sandbox/handled/from-${sub%%/*}.md"
+	out="$(run_from "$plain/$sub")"
+	assert_contains "$out" "Handled from $sub" "a note handled from <root>/$sub is reminded"
+	assert_contains "$out" "$plain/PLAN.md" "a cwd in <root>/$sub resolves the PLAN at the root"
+done
+write_note "$handled" 'Seen from a subdirectory' 'turing'
+out="$(run_from "$plain/docs/x")"
+assert_contains "$out" "$handled" "a cwd in a subdirectory still sees the root's pending notes"
+mv -- "$handled" "$sandbox/handled/seen.md"
+run_from "$plain" > /dev/null
+
+# A directory with its own PLAN.md is a root of its own; the walk never climbs to HOME.
+mkdir -p "$plain/own-plan/deeper" "$sandbox/inbox" "$sandbox/home-project"
+printf '# PLAN\n' > "$plain/own-plan/PLAN.md"
+write_note "$handled" 'Belongs to the outer root' 'turing'
+out="$(run_from "$plain/own-plan/deeper")"
+assert_absent "$out" 'Belongs to the outer root' "a nested PLAN.md stops the walk"
+assert_absent "$out" "$handled" "a nested root never sees the outer inbox"
+mv -- "$handled" "$sandbox/handled/outer.md"
+write_note "$sandbox/inbox/home-note.frontmatter.md" 'Home inbox' 'someone'
+out="$(run_from "$sandbox/home-project")"
+assert_eq "" "$out" "the walk never adopts HOME as a root"
 assert_eq 0 "$(wc -c < "$errors" | tr -d ' ')" "handled reminders keep stderr clean"
 
 finish_tests inbox-awareness-hook
