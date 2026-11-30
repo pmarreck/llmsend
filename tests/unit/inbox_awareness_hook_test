@@ -221,4 +221,97 @@ out="$(run_from "$sandbox/home-project")"
 assert_eq "" "$out" "the walk never adopts HOME as a root"
 assert_eq 0 "$(wc -c < "$errors" | tr -d ' ')" "handled reminders keep stderr clean"
 
+# Notes still pending an hour after the last notice are mentioned again on the next
+# hook run: no timer, no wake. The clock is injected, so each boundary is exact.
+hourly="$sandbox/hourly project"
+mkdir -p "$hourly/inbox" "$sandbox/hourly-state"
+hourly_run() { # NOW [SESSION [ENV=VALUE...]]
+	local now="$1" session="${2:-session-3}"
+	shift; [ $# -eq 0 ] || shift
+	jq -cn --arg cwd "$hourly" --arg s "$session" '{session_id:$s,hook_event_name:"PostToolUse",cwd:$cwd}' \
+		| env TZ=UTC LLMSEND_HOOK_STATE_DIR="$sandbox/hourly-state" LLMSEND_HOOK_NOW="$now" "$@" "$hook" 2>> "$errors"
+}
+context_of() { printf '%s' "$1" | jq -r '.hookSpecificOutput.additionalContext'; }
+t0=1796000000
+# The oldest time is a note's validated frontmatter datetime (when it was sent). An
+# edit, copy or restore changes only the file's modification time, so this note's
+# mtime is deliberately later than its datetime.
+old_note="$hourly/inbox/2026-11-18-from-a-old.frontmatter.md"
+printf -- '---json\n{"schema":"llmsend/v1","datetime":"2026-11-18T06:06:40-05:00"}\n---\nold\n' > "$old_note"
+touch -d @1795950000 "$old_note"
+old_when="$(TZ=UTC date -d @1795000000 '+%Y-%m-%d %H:%M %Z')"
+edited_when="$(TZ=UTC date -d @1795950000 '+%Y-%m-%d %H:%M %Z')"
+out="$(hourly_run "$t0")"
+assert_contains "$out" 'Pending LLMsend inbox notes (1)' "a new note is announced at once"
+assert_eq "" "$(hourly_run $((t0 + 3599)))" "an unchanged note stays quiet for an hour"
+out="$(hourly_run $((t0 + 3600)))"
+status=$?
+assert_eq 0 "$status" "the hourly reminder never blocks"
+assert_eq PostToolUse "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "the hourly reminder keeps the event"
+context="$(context_of "$out")"
+assert_contains "$context" "still unhandled (1; oldest sent $old_when)" "an hour later the note is mentioned with count and sent time"
+assert_absent "$context" "$edited_when" "an edited note's modification time is not reported as its sent time"
+assert_contains "$context" $'\n'"- $old_note" "the hourly reminder lists the authoritative path"
+assert_absent "$context" 'Pending LLMsend inbox notes' "the hourly reminder is not a new-note notice"
+assert_absent "$out" '"decision"' "the hourly reminder never blocks the agent"
+assert_eq "" "$(hourly_run $((t0 + 3601)))" "a reminder restarts the hour"
+assert_eq "" "$(hourly_run $((t0 + 7199)))" "quiet until the next hour"
+assert_contains "$(hourly_run $((t0 + 7200)))" 'still unhandled (1;' "reminded again each hour"
+
+# A new note is announced at once, restarts the hour, and later counts with the rest.
+new_note="$hourly/inbox/2026-11-30-from-b-new.frontmatter.md"
+printf 'new\n' > "$new_note"; touch -d @1795900000 "$new_note"
+t1=$((t0 + 7300))
+out="$(hourly_run "$t1")"
+assert_contains "$out" "$new_note" "a new note between reminders is announced at once"
+assert_eq "" "$(hourly_run $((t1 + 3599)))" "a new-note notice restarts the hour"
+context="$(context_of "$(hourly_run $((t1 + 3600)))")"
+assert_contains "$context" "still unhandled (2; oldest sent $old_when)" "count and oldest time cover every pending note"
+assert_contains "$context" "- $new_note" "every pending path is listed"
+
+# Each session keeps its own clock.
+assert_contains "$(hourly_run $((t1 + 3600)) session-4)" 'Pending LLMsend inbox notes (2)' "another session gets its own first notice"
+assert_eq "" "$(hourly_run $((t1 + 3700)) session-4)" "and its own quiet hour"
+
+# A clock that steps backwards restarts the hour quietly; the interval is configurable.
+assert_eq "" "$(hourly_run $((t1 + 100)))" "a clock that steps backwards stays quiet"
+assert_eq "" "$(hourly_run $((t1 + 3699)))" "and restarts the hour from the earlier time"
+assert_contains "$(hourly_run $((t1 + 3700)))" 'still unhandled' "then reminds on schedule"
+assert_eq "" "$(hourly_run $((t1 + 3759)) session-3 LLMSEND_HOOK_REMIND_SECONDS=60)" "a shorter interval is honored to the second"
+assert_contains "$(hourly_run $((t1 + 3760)) session-3 LLMSEND_HOOK_REMIND_SECONDS=60)" 'still unhandled' "a shorter interval reminds when it elapses"
+
+# State from before hourly reminders (no notice time) upgrades quietly, however old.
+for state in "$sandbox/hourly-state"/state-*; do
+	grep -v $'^T\t' "$state" > "$state.old"; mv -f "$state.old" "$state"
+done
+assert_eq "" "$(hourly_run $((t1 + 90000)))" "state without a notice time upgrades quietly"
+assert_contains "$(hourly_run $((t1 + 93600)))" 'still unhandled' "then reminds an hour later"
+
+# A note without a valid frontmatter datetime falls back to its file's modification
+# time, and the reminder says so.
+undated="$hourly/inbox/2026-11-07-from-c-undated.frontmatter.md"
+printf -- '---json\n{"schema":"llmsend/v1","datetime":"tomorrow"}\n---\nundated\n' > "$undated"
+touch -d @1794000000 "$undated"
+t2=$((t1 + 94000))
+assert_contains "$(hourly_run "$t2")" "$undated" "an undated note is announced at once"
+context="$(context_of "$(hourly_run $((t2 + 3600)))")"
+assert_contains "$context" "still unhandled (3; oldest file modified $(TZ=UTC date -d @1794000000 '+%Y-%m-%d %H:%M %Z'))" "an undated oldest note is labeled by its modification time"
+
+# Malformed clock or interval values are advisory and silent: a leading zero is
+# decimal (Bash arithmetic would read 08 as bad octal), and anything else falls back.
+assert_contains "$(hourly_run "0$((t2 + 7200))")" 'still unhandled (3;' "a leading-zero clock is read as decimal"
+assert_eq "" "$(hourly_run $((t2 + 7259)) session-3 LLMSEND_HOOK_REMIND_SECONDS=060)" "a leading-zero interval is read as decimal"
+assert_contains "$(hourly_run $((t2 + 7260)) session-3 LLMSEND_HOOK_REMIND_SECONDS=060)" 'still unhandled' "and reminds when it elapses"
+assert_eq "" "$(hourly_run $((t2 + 7261)) session-3 LLMSEND_HOOK_REMIND_SECONDS=00)" "a zero interval falls back to the hourly default"
+hourly_run 'not-a-time' session-5 LLMSEND_HOOK_REMIND_SECONDS=08x > /dev/null
+assert_eq 0 "$?" "a malformed clock and interval never block"
+hourly_run 99999999999999999999 session-5 LLMSEND_HOOK_REMIND_SECONDS=99999999999999999999 > /dev/null
+assert_eq 0 "$?" "an overlong clock and interval never block"
+
+# An empty inbox stays silent, however long.
+mv -- "$old_note" "$new_note" "$undated" "$sandbox/handled/"
+hourly_run $((t2 + 10000)) > /dev/null
+assert_eq "" "$(hourly_run $((t2 + 300000)))" "an empty inbox never gets an hourly reminder"
+assert_eq 0 "$(wc -c < "$errors" | tr -d ' ')" "hourly reminders keep stderr clean"
+
 finish_tests inbox-awareness-hook

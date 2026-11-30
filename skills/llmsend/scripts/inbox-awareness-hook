@@ -81,6 +81,29 @@ pending_records() {
 		{ print "U\t" $1 "\t" $2 }' <(printf '%s\n' "$previous") <(printf '%s\n' "$manifest"))
 }
 
+# Prefer the sender's validated timestamp. Edits and restores can change mtime, so
+# label that fallback explicitly rather than claiming it is a delivery time.
+oldest_note_time() {
+	local manifest="$1" path when datetime source oldest="" oldest_source=""
+	while IFS=$'\t' read -r _ path; do
+		when="" source='file modified'
+		if [ "$(head -n 1 "$path" 2>/dev/null)" = '---json' ]; then
+			datetime="$(sed -n '2,/^---$/{/^---$/q;p;}' "$path" 2>/dev/null | jq -r '.datetime | select(type == "string")' 2>/dev/null)"
+			if [[ "$datetime" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$ ]]; then
+				when="$(date -d "$datetime" +%s 2>/dev/null)" && source=sent
+			fi
+		fi
+		[ -n "$when" ] || when="$(stat -c %Y -- "$path" 2>/dev/null || stat -f %m -- "$path" 2>/dev/null)" || continue
+		[[ "$when" =~ ^-?[0-9]{1,12}$ ]] || continue
+		if [ -z "$oldest" ] || [ "$when" -lt "$oldest" ]; then
+			oldest="$when" oldest_source="$source"
+		fi
+	done <<<"$manifest"
+	[ -n "$oldest" ] || { printf 'timestamp unknown'; return 0; }
+	printf '%s ' "$oldest_source"
+	date -d "@$oldest" '+%Y-%m-%d %H:%M %Z' 2>/dev/null || date -r "$oldest" '+%Y-%m-%d %H:%M %Z' 2>/dev/null || printf '%s' "$oldest"
+}
+
 # Print "subject<TAB>sender" for each recorded note whose path left the inbox.
 departed_notes() {
 	local manifest="$1" previous="$2"
@@ -141,18 +164,40 @@ main() {
 	if [ -f "$state_file" ]; then
 		previous="$(cat "$state_file" 2>/dev/null || true)"
 	fi
-	# The first state line is the fingerprint; the rest records each pending note's
-	# subject and sender (never its body), so a note that leaves can be named. A
-	# state file from before those records existed holds only the fingerprint.
-	local previous_fingerprint="${previous%%$'\n'*}" previous_records=""
+	# State: the fingerprint line; then, while notes are pending, "T<TAB>epoch" (when
+	# this session was last told about them); then one record per pending note with its
+	# subject and sender (never its body), so a note that leaves can be named. Older
+	# state files lack the T line, or hold only the fingerprint.
+	local previous_fingerprint="${previous%%$'\n'*}" previous_records="" told=""
 	[ "$previous" = "$previous_fingerprint" ] || previous_records="${previous#*$'\n'}"
+	if [ "${previous_records%%$'\t'*}" = T ]; then
+		told="${previous_records%%$'\n'*}"; told="${told#T$'\t'}"
+		if [[ "$told" =~ ^[0-9]{1,12}$ ]]; then told=$((10#$told)); else told=""; fi
+	fi
+	local now="${LLMSEND_HOOK_NOW:-${EPOCHSECONDS:-$(date +%s)}}" every="${LLMSEND_HOOK_REMIND_SECONDS:-3600}"
+	if [[ "$now" =~ ^[0-9]{1,12}$ ]]; then now=$((10#$now)); else now="$(date +%s)"; fi
+	if [[ "$every" =~ ^[0-9]{1,12}$ ]]; then every=$((10#$every)); else every=3600; fi
+	[ "$every" -gt 0 ] || every=3600
+	# An unchanged pending set is mentioned again once an hour (by default) has passed
+	# since this session was last told, on whichever hook runs next. No timer, no wake.
+	local due=""
 	if [ "$fingerprint" = "$previous_fingerprint" ]; then
-		[ -n "$manifest" ] && [ -z "$previous_records" ] || return 0
+		[ -n "$manifest" ] || return 0
+		if [ -n "$previous_records" ] && [ -n "$told" ] && [ "$now" -ge "$told" ]; then
+			[ $((now - told)) -ge "$every" ] || return 0
+			due=yes
+		fi
 	fi
 
 	local records state
 	records="$(pending_records "$manifest" "$previous_records")"
+	# Announced or reminded now: the hour restarts. Otherwise (an upgrade from older
+	# state, or a clock that stepped backwards) it restarts quietly from now as well.
+	if [ -n "$manifest" ] && { [ "$fingerprint" != "$previous_fingerprint" ] || [ -n "$due" ] || [ -z "$told" ] || [ "$now" -lt "$told" ]; }; then
+		told="$now"
+	fi
 	state="$fingerprint"
+	[ -z "$manifest" ] || state="$state"$'\n'"T"$'\t'"$told"
 	[ -z "$records" ] || state="$state"$'\n'"$records"
 	if [ "$state" != "$previous" ]; then
 		local temporary="$state_file.tmp.$$"
@@ -161,10 +206,14 @@ main() {
 	fi
 
 	local context="" count paths
-	if [ "$fingerprint" != "$previous_fingerprint" ] && [ -n "$manifest" ]; then
+	if [ -n "$manifest" ] && { [ "$fingerprint" != "$previous_fingerprint" ] || [ -n "$due" ]; }; then
 		count="$(printf '%s\n' "$manifest" | wc -l | tr -d '[:space:]')"
 		paths="$(printf '%s\n' "$manifest" | cut -f2- | sed 's/^/- /')"
-		context="📬 Pending LLMsend inbox notes ($count). Read and process them before continuing; the files are authoritative:"$'\n'"$paths"
+		if [ -n "$due" ]; then
+			context="⏰ LLMsend inbox notes still unhandled ($count; oldest $(oldest_note_time "$manifest")). Read and process them, or move unfinished work into PLAN.md with its owner, blocker and next action; Trash each note only once handled. The files are authoritative:"$'\n'"$paths"
+		else
+			context="📬 Pending LLMsend inbox notes ($count). Read and process them before continuing; the files are authoritative:"$'\n'"$paths"
+		fi
 	fi
 
 	local plan="$root/PLAN.md" departed handled

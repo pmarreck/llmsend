@@ -354,10 +354,23 @@ session or run `/reload-plugins` after installing or updating the plugin.
 - when a note leaves the inbox and the root holds a `PLAN.md`, names it by
   subject and sender and asks the agent to check off or update the PLAN item
   it resolved, with a done stamp, or to add one for work it created;
-- remains silent when the set is unchanged;
+- mentions an unchanged pending set again after an hour, on the next prompt or
+  tool hook, including its count, oldest timestamp and authoritative paths;
+- stays silent for an empty inbox and between reminders; each change notice
+  or reminder restarts the hour for that session and project;
 - stores per-session, per-project deduplication state, plus each pending
   note's subject and sender (never its body), under
   `${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-inbox-awareness`.
+
+The oldest timestamp uses a validated frontmatter `datetime`, labeled `sent`.
+For legacy or invalid timestamps it uses mtime, labeled `file modified`:
+edits, copies and restores can change that fallback. Older state without a
+reminder time upgrades quietly; a clock moving backwards restarts the interval
+quietly. `LLMSEND_HOOK_REMIND_SECONDS` overrides the default 3600 seconds;
+`LLMSEND_HOOK_NOW` injects an epoch clock for deterministic checks. Numeric
+inputs accept up to 12 decimal digits, including leading zeros. Invalid values
+fall back silently, and a zero interval uses the default. These are turn hooks,
+with no timer, agent startup or wake.
 
 The root is the Git toplevel. Outside a repository it is the nearest directory
 at or above the working directory that holds `inbox/` or `PLAN.md` (never
