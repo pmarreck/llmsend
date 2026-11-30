@@ -85,7 +85,8 @@ ln -s "$HOME/Code/llmsend/skills/llmsend" "$HOME/.agents/skills/llmsend"
 ```
 
 Wire `inbox-awareness-hook` into both `UserPromptSubmit` and `PostToolUse` for
-Claude and Codex. The shared Codex monitor is documentation/package parity;
+Claude and Codex. Besides listing newly pending notes, it reminds the agent to
+update `PLAN.md` (when the project has one) after a note leaves the inbox. The shared Codex monitor is documentation/package parity;
 Codex does not yet expose a session monitor lifecycle. During migration, also
 wire `block-prompt-injection-hook`
 into the shell tool's `PreToolUse` hooks. It warns on LLMsend-shaped Herdr input

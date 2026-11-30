@@ -331,9 +331,17 @@ session or run `/reload-plugins` after installing or updating the plugin.
   `*.frontmatter.md` and legacy `*.md` inbox entries;
 - fingerprints filename plus content without copying note bodies into context;
 - emits the complete changed pending-path set as `additionalContext`;
+- when a note leaves the inbox and the root holds a `PLAN.md`, names it by
+  subject and sender and asks the agent to check off or update the PLAN item
+  it resolved, with a done stamp, or to add one for work it created;
 - remains silent when the set is unchanged;
-- stores per-session, per-project deduplication state under
+- stores per-session, per-project deduplication state, plus each pending
+  note's subject and sender (never its body), under
   `${XDG_STATE_HOME:-$HOME/.local/state}/llmsend-inbox-awareness`.
+
+The root is the Git toplevel or, outside a repository, the working directory,
+so an orchestrator workspace with `inbox/` and `PLAN.md` side by side works.
+The hook always exits 0: it advises and never blocks a prompt or tool call.
 
 Wire this command into both agents' `UserPromptSubmit` and `PostToolUse` hooks:
 

@@ -47,6 +47,49 @@ EOF
 	)
 }
 
+# Print "subject<TAB>sender" for one note on one line: JSON frontmatter first, then a
+# legacy note's first heading and From: line, then its file name. Never the body.
+note_metadata() {
+	local path="$1" name="${1##*/}" meta="" subject sender
+	if [ "$(head -n 1 "$path" 2>/dev/null)" = '---json' ]; then
+		meta="$(sed -n '2,/^---$/{/^---$/q;p;}' "$path" 2>/dev/null | jq -r '
+			def clean: tostring | explode | map(if . < 32 or . == 127 then 32 else . end)
+				| implode | gsub(" +"; " ") | ltrimstr(" ") | rtrimstr(" ");
+			[(.subject // "" | clean | .[0:200]), (.sender // "" | clean | .[0:100])] | join("\t")' 2>/dev/null)"
+	fi
+	if [ -z "${meta%%$'\t'*}" ]; then
+		subject="$(sed -n 's/^#[[:space:]]\{1,\}//p' "$path" 2>/dev/null | head -n 1)"
+		sender="$(sed -n 's/^From:[[:space:]]*//p' "$path" 2>/dev/null | head -n 1)"
+		[ -n "$subject" ] || subject="${name%.md}"
+		subject="${subject//$'\t'/ }" sender="${sender//$'\t'/ }"
+		meta="$(printf '%s\t%s' "${subject:0:200}" "${sender:0:100}")"
+	fi
+	printf '%s\n' "$meta" | LC_ALL=C tr -d '\000-\010\012-\037\177'
+}
+
+# Record each pending note as "R<TAB>checksum:bytes<TAB>path<TAB>subject<TAB>sender",
+# reusing metadata already recorded for an unchanged note.
+pending_records() {
+	local manifest="$1" previous="$2" kind sum path meta
+	[ -n "$manifest" ] || return 0
+	while IFS=$'\t' read -r kind sum path meta; do
+		[ "$kind" = K ] || meta="$(note_metadata "$path")"
+		printf 'R\t%s\t%s\t%s\n' "$sum" "$path" "$meta"
+	done < <(awk -F'\t' '
+		NR == FNR { if ($1 == "R") known[$2 "\t" $3] = $4 "\t" $5; next }
+		($1 "\t" $2) in known { print "K\t" $1 "\t" $2 "\t" known[$1 "\t" $2]; next }
+		{ print "U\t" $1 "\t" $2 }' <(printf '%s\n' "$previous") <(printf '%s\n' "$manifest"))
+}
+
+# Print "subject<TAB>sender" for each recorded note whose path left the inbox.
+departed_notes() {
+	local manifest="$1" previous="$2"
+	awk -F'\t' '
+		NR == FNR { if ($2 != "") pending[$2] = 1; next }
+		$1 == "R" && !($3 in pending) { print $4 "\t" $5 }' \
+		<(printf '%s\n' "$manifest") <(printf '%s\n' "$previous")
+}
+
 main() {
 	command -v jq >/dev/null 2>&1 || return 0
 	command -v cksum >/dev/null 2>&1 || return 0
@@ -79,22 +122,47 @@ main() {
 	if [ -f "$state_file" ]; then
 		previous="$(cat "$state_file" 2>/dev/null || true)"
 	fi
-	[ "$fingerprint" != "$previous" ] || return 0
+	# The first state line is the fingerprint; the rest records each pending note's
+	# subject and sender (never its body), so a note that leaves can be named. A
+	# state file from before those records existed holds only the fingerprint.
+	local previous_fingerprint="${previous%%$'\n'*}" previous_records=""
+	[ "$previous" = "$previous_fingerprint" ] || previous_records="${previous#*$'\n'}"
+	if [ "$fingerprint" = "$previous_fingerprint" ]; then
+		[ -n "$manifest" ] && [ -z "$previous_records" ] || return 0
+	fi
 
-	local temporary="$state_file.tmp.$$"
-	printf '%s\n' "$fingerprint" > "$temporary" 2>/dev/null || return 0
-	mv -f "$temporary" "$state_file" 2>/dev/null || return 0
+	local records state
+	records="$(pending_records "$manifest" "$previous_records")"
+	state="$fingerprint"
+	[ -z "$records" ] || state="$state"$'\n'"$records"
+	if [ "$state" != "$previous" ]; then
+		local temporary="$state_file.tmp.$$"
+		printf '%s\n' "$state" > "$temporary" 2>/dev/null || return 0
+		mv -f "$temporary" "$state_file" 2>/dev/null || return 0
+	fi
 
-	local count
-	[ -n "$manifest" ] || return 0
-	count="$(printf '%s\n' "$manifest" | wc -l | tr -d '[:space:]')"
-	[ "$count" -gt 0 ] 2>/dev/null || return 0
+	local context="" count paths
+	if [ "$fingerprint" != "$previous_fingerprint" ] && [ -n "$manifest" ]; then
+		count="$(printf '%s\n' "$manifest" | wc -l | tr -d '[:space:]')"
+		paths="$(printf '%s\n' "$manifest" | cut -f2- | sed 's/^/- /')"
+		context="📬 Pending LLMsend inbox notes ($count). Read and process them before continuing; the files are authoritative:"$'\n'"$paths"
+	fi
 
-	local paths context
-	paths="$(printf '%s\n' "$manifest" | cut -f2- | sed 's/^/- /')"
-	context="📬 Pending LLMsend inbox notes ($count). Read and process them before continuing; the files are authoritative:\n$paths"
+	local plan="$root/PLAN.md" departed handled
+	if [ -n "$previous_records" ] && [ -f "$plan" ]; then
+		departed="$(departed_notes "$manifest" "$previous_records")"
+		if [ -n "$departed" ]; then
+			handled="$(printf '%s\n' "$departed" | awk -F'\t' '{ print "- " $1 ($2 == "" ? "" : " (from " $2 ")") }')"
+			[ -z "$context" ] || context="$context"$'\n\n'
+			context="${context}📋 LLMsend notes left the inbox:"$'\n'"$handled"$'\n'"If this session handled them, check off or update the PLAN item each resolved in $plan, with a done stamp, or add an item for work it created."
+		fi
+	fi
+
+	[ -n "$context" ] || return 0
 	jq -cn --arg event "$event" --arg context "$context" \
 		'{hookSpecificOutput:{hookEventName:$event,additionalContext:$context}}'
 }
 
-main "$@"
+# Advisory only: a hook failure must never block a prompt or tool call.
+main "$@" || true
+exit 0

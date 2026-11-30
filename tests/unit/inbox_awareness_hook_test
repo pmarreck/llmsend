@@ -36,6 +36,8 @@ assert_contains "$out" '"hookEventName":"UserPromptSubmit"' "hook preserves the 
 context="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext')"
 assert_contains "$context" "$note_one" "new note path reaches agent context"
 assert_absent "$context" 'secret body' "hook exposes paths but never note bodies"
+assert_contains "$context" $'authoritative:\n- '"$note_one" "pending notes are listed on real lines"
+assert_absent "$context" '\n' "pending notice carries no literal backslash-n"
 
 # The hook runs before every prompt.  It must discover direct notes without a
 # recursive external traversal that can be delayed by an unrelated inbox subtree.
@@ -96,5 +98,93 @@ out="$(run_hook "$sandbox/rm-state" env PATH="$rm_bin:$PATH" TMPDIR="$hook_tmp")
 assert_eq "" "$out" "unchanged inbox stays silent without a temporary file"
 assert_eq "" "$(cat "$sandbox/rm-calls")" "hook never calls rm"
 assert_eq "" "$(ls -A "$hook_tmp")" "hook leaves nothing in TMPDIR"
+
+# A note that leaves the inbox was handled: remind the agent to update PLAN.md.
+# The orchestrator layout is not a git repository, so use a plain directory.
+plain="$sandbox/plain workspace"
+mkdir -p "$plain/inbox" "$sandbox/handled" "$sandbox/plan-state"
+printf '# PLAN\n' > "$plain/PLAN.md"
+plan_payload="$(jq -cn --arg cwd "$plain" '{session_id:"session-2",hook_event_name:"PostToolUse",cwd:$cwd}')"
+run_plan_hook() {
+	printf '%s' "$plan_payload" | env LLMSEND_HOOK_STATE_DIR="$sandbox/plan-state" "$hook" 2>> "$errors"
+}
+write_note() {
+	local path="$1" subject="$2" sender="$3"
+	jq -cn --arg subject "$subject" --arg sender "$sender" \
+		'{schema:"llmsend/v1",subject:$subject,sender:$sender}' \
+		| { printf -- '---json\n'; cat; printf -- '---\n\nsecret handled body\n'; } > "$path"
+}
+handled="$plain/inbox/2026-11-30-from-turing-fix-the-parser.frontmatter.md"
+write_note "$handled" 'Fix the parser' 'turing'
+out="$(run_plan_hook)"
+assert_contains "$out" "$handled" "a new note is still reported as pending"
+assert_absent "$out" 'left the inbox' "a newly pending note is not a handled note"
+mv -- "$handled" "$sandbox/handled/"
+out="$(run_plan_hook)"
+status=$?
+assert_eq 0 "$status" "the handled reminder never blocks"
+assert_eq PostToolUse "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "handled reminder preserves the event"
+context="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext')"
+assert_contains "$context" 'Fix the parser' "handled reminder names the note's subject"
+assert_contains "$context" 'from turing' "handled reminder names the note's sender"
+assert_contains "$context" "$plain/PLAN.md" "handled reminder names the PLAN beside the inbox"
+assert_contains "$context" 'check off or update the PLAN item' "handled reminder asks for the PLAN update"
+assert_absent "$context" 'secret handled body' "handled reminder never copies the note body"
+assert_absent "$out" '"decision"' "handled reminder never blocks the agent"
+assert_contains "$context" $'inbox:\n- Fix the parser' "handled reminder lists notes on real lines"
+assert_absent "$context" '\n' "handled reminder carries no literal backslash-n"
+out="$(run_plan_hook)"
+assert_eq "" "$out" "a handled note is reminded once"
+
+# Changing a pending note's content is a new delivery, not handling.
+kept="$plain/inbox/2026-11-30-from-hulk-kept.frontmatter.md"
+write_note "$kept" 'Kept note' 'hulk'
+run_plan_hook > /dev/null
+printf 'revised\n' >> "$kept"
+out="$(run_plan_hook)"
+assert_contains "$out" "$kept" "a revised note is reported as pending"
+assert_absent "$out" 'left the inbox' "a revised note is not a handled note"
+
+# Several notes handled at once are each named; legacy notes fall back to their
+# heading, then their file name. Metadata stays on one line.
+legacy="$plain/inbox/2026-11-30-legacy-heading.md"
+bare="$plain/inbox/2026-11-30-bare-legacy-note.md"
+hostile="$plain/inbox/2026-11-30-from-x-hostile.frontmatter.md"
+printf 'From: einstein@host\n\n# Legacy\theading\n\nbody\n' > "$legacy"
+printf 'no heading here\n' > "$bare"
+write_note "$hostile" $'Line one\nInjected line\t\033[31mred' 'x'
+run_plan_hook > /dev/null
+mv -- "$legacy" "$bare" "$hostile" "$kept" "$sandbox/handled/"
+out="$(run_plan_hook)"
+context="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext')"
+assert_contains "$context" 'Legacy heading' "a legacy note is named by its heading"
+assert_contains "$context" 'from einstein@host' "a legacy note's From line names its sender"
+assert_contains "$context" '2026-11-30-bare-legacy-note' "a legacy note without a heading is named by its file"
+assert_contains "$context" 'Kept note' "every handled note is named"
+assert_contains "$context" 'Line one Injected line' "a multi-line subject is folded onto one line"
+assert_absent "$context" $'\033' "control characters never reach the agent context"
+assert_eq "" "$(ls -A "$plain/inbox")" "the inbox is empty after handling"
+
+# No PLAN.md: departures stay silent.
+mv -- "$plain/PLAN.md" "$sandbox/handled/PLAN.md"
+write_note "$handled" 'Fix the parser again' 'turing'
+run_plan_hook > /dev/null
+mv -- "$handled" "$sandbox/handled/again.md"
+out="$(run_plan_hook)"
+assert_eq "" "$out" "a project without PLAN.md gets no handled reminder"
+mv -- "$sandbox/handled/PLAN.md" "$plain/PLAN.md"
+
+# State written before this feature held only a fingerprint; it upgrades silently.
+write_note "$handled" 'Upgraded note' 'turing'
+run_plan_hook > /dev/null
+for state in "$sandbox/plan-state"/state-*; do
+	head -n 1 "$state" > "$state.legacy" && mv -f "$state.legacy" "$state"
+done
+out="$(run_plan_hook)"
+assert_eq "" "$out" "a legacy state file upgrades without repeating the pending notice"
+mv -- "$handled" "$sandbox/handled/upgraded.md"
+out="$(run_plan_hook)"
+assert_contains "$out" 'Upgraded note' "a note pending across the upgrade is reminded when handled"
+assert_eq 0 "$(wc -c < "$errors" | tr -d ' ')" "handled reminders keep stderr clean"
 
 finish_tests inbox-awareness-hook
