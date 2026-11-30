@@ -105,6 +105,8 @@ workflow. A notification is human-visible; it does not itself make an agent read
 The Nix notification package expects the session's installed `herdr` client on
 PATH (or `LLMSEND_HERDR` pointing at that executable). It deliberately does not
 bundle a competing Herdr server/client version. No tmux dependency is required.
+The note writer uses LuaJIT's file API to remove its temporary name without
+passing through `rm` or `unlink` shims that may retain another link in the Trash.
 The opt-in wake implementation uses LuaJIT/cjson/LuaFileSystem from the flake.
 Its screen checks cannot atomically exclude human typing. It never clears a
 draft; unfamiliar layouts and uncertain submissions remain visible as deferred

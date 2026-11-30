@@ -39,7 +39,7 @@
           };
           writeNote = pkgs.writeShellApplication {
             name = "llmsend-write-note";
-            runtimeInputs = [ pkgs.coreutils pkgs.gnused pkgs.jq ];
+            runtimeInputs = [ pkgs.coreutils pkgs.gnused pkgs.jq pkgs.luajit ];
             text = builtins.readFile ./skills/llmsend/scripts/write-note;
           };
           inboxRemind = pkgs.writeShellApplication {

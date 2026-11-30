@@ -162,6 +162,7 @@ esac
 [ "${#tags[@]}" -gt 0 ] || die "at least one --tag is required"
 for tag in "${tags[@]}"; do require_single_line tag "$tag"; done
 command -v jq >/dev/null 2>&1 || die "jq is required to encode JSON frontmatter"
+command -v luajit >/dev/null 2>&1 || die "luajit is required to clean up temporary notes"
 
 if [ -z "$datetime" ]; then
 	datetime="$(current_datetime)" || die "could not determine a zoned datetime"
@@ -179,10 +180,19 @@ subject_slug="$(slugify "$subject")"
 mkdir -p "$inbox" || die "cannot create inbox: $inbox"
 umask 077
 temporary="$(mktemp "$inbox/.llmsend-note.XXXXXX")" || die "cannot create a temporary note in: $inbox"
-# The temporary name is dropped with unlink, never rm: rm may be a shim that moves it to
-# the Trash, which would keep a second link to every published note there.
+# Both rm and unlink may be PATH shims that move files to the Trash. Lua's file
+# API drops only our temporary name without retaining a second link to the note.
+drop_temporary() {
+	luajit - "$temporary" <<'LUA'
+local ok, err = os.remove(arg[1])
+if not ok then
+	io.stderr:write(err, "\n")
+	os.exit(1)
+end
+LUA
+}
 cleanup() {
-	[ -z "${temporary:-}" ] || unlink -- "$temporary" 2>/dev/null || true
+	[ -z "${temporary:-}" ] || drop_temporary 2>/dev/null || true
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -239,6 +249,6 @@ while :; do
 	suffix="-$collision"
 done
 
-unlink -- "$temporary" || die "cannot drop the temporary note name: $temporary"
+drop_temporary || die "cannot drop the temporary note name: $temporary"
 temporary=""
 printf '%s\n' "$candidate"
