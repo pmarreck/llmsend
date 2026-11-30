@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
 set -u
 script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+# herdr-core targets run hc-notify under this same bash.
+export LLMSEND_BASH="${LLMSEND_BASH:-$BASH}"
 exec luajit "$script_dir/inbox_remind_cli.lua" "$@"

@@ -30,8 +30,8 @@ local function fixture()
 			f.saves=(f.saves or 0)+1
 			f.state=clone(state)
 		end,
-		deliver=function(message,id)
-			f.effects[#f.effects+1]={message=message,id=id}
+		deliver=function(message,id,names)
+			f.effects[#f.effects+1]={message=message,id=id,names=names}
 			if f.crash then error('injected delivery ambiguity') end
 			if f.fail_after_send then f.fail_save=true end
 			return f.outcome
@@ -115,4 +115,16 @@ f=fixture(); f.run(); f.outcome={status='failed'}; f.at(3600)
 f.entries={{name='note.md',kind='file',id='new-inode'}}; f.at(3601)
 f.outcome={status='delivered',receipt='replacement-turn'}; f.at(7201)
 eq(false,f.effects[1].id==f.effects[2].id,'replaced batch cannot reuse an earlier message identity')
+-- The delivery port receives the pending note names (a herdr-core wake points at one).
+f=fixture(); f.entries[2]={name='b.md',kind='file',id='n2'}; f.run(); f.at(3600)
+eq('b.md,note.md',table.concat(f.effects[1].names or {},','),'delivery receives the pending names')
+-- An adapter that already woke the agent for every pending note settles: no failure,
+-- no rapid retry, and the next check one interval later.
+f=fixture(); f.run(); f.outcome={status='already-attempted'}
+local settled=f.at(3600)
+eq('already-attempted',settled.status,'already-attempted settles')
+eq('already-attempted',settled.last_outcome,'the settled outcome is recorded')
+eq(0,f.state.attempts,'settling is not a failed attempt')
+eq(3600,settled.next_due_seconds,'the next check is one interval later')
+eq('waiting',f.at(3660).status,'no rapid retry after settling')
 print('inbox-reminder: '..count..' assertions passed')

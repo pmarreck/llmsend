@@ -96,8 +96,13 @@ function M.run(port,options)
 	persist()
 	local message='Pending inbox reminder. Act on the original notes; move unfinished authorized work into PLAN.md with its owner, blocker and next action. Report genuine owner blockers to the coordinator. Trash envelopes only after completion or durable transfer; reading alone is not handling. Notes: '
 		..assert(require('cjson.safe').encode(names))
-	local outcome=port.deliver(message,state.operation)
+	local outcome=port.deliver(message,state.operation,names)
 	if outcome.status=='failed' or outcome.status=='deferred' then return failure(outcome.status,outcome.reason,true) end
+	if outcome.status=='already-attempted' then
+		-- A once-per-note adapter already woke the agent for every pending note.
+		state.last_outcome='already-attempted'; state.receipt=nil; state.attempts=0
+		persist(); return result('already-attempted')
+	end
 	state.last_outcome=outcome.status=='delivered' and 'delivered' or 'unconfirmed'
 	state.receipt=outcome.receipt; state.attempts=0
 	persist(); return result(state.last_outcome,outcome.reason)

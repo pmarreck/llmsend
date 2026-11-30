@@ -37,4 +37,67 @@ assert_eq 1 "$(printf '%s' "$output" | jq -r '.projects[0].pending')" 'pending o
 chmod 644 "$sandbox/config.json"
 output=$("$cli" --config "$sandbox/config.json" 2>"$sandbox/stderr"); status=$?
 assert_eq 1 "$status" 'public config rejected'
+
+# The idle-agent supervisor: a herdr-core agent is woken once per note through the real
+# hc-notify, against a fake hc whose idle Codex agent shows an empty composer.
+hcp="$sandbox/hc project"
+mkdir -p "$hcp/inbox"
+printf 'first\n' > "$hcp/inbox/a.md"
+fake_hc="$sandbox/fake-hc"
+{
+	printf '#!%s\n' "$(command -v bash)"
+	printf 'case $1 in\n'
+	printf '\tls) cat %q ;;\n' "$sandbox/hc-ls.json"
+	printf "\\tread) printf 'output\\\\n\\\\n› \\\\n\\\\n  model · project\\\\n' ;;\\n"
+	printf '\tsend) shift; printf "%%s\\n" "$*" >> %q; echo %q ;;\n' "$sandbox/hc-sends" '{"turn":1}'
+	printf '\t*) exit 99 ;;\nesac\n'
+} > "$fake_hc"
+chmod +x "$fake_hc"
+hc_ls() {
+	jq -cn --arg p "$hcp" --arg s "$1" \
+		'{terminals:[{address:"t5",state:"live",agent:"codex",status:$s,cwd:$p,where:"hcproj / AI"}]}' > "$sandbox/hc-ls.json"
+}
+hc_ls idle; : > "$sandbox/hc-sends"
+jq -n --arg project "$hcp" --arg state "$sandbox/hc-state" \
+	'{version:1,interval_seconds:1,state_dir:$state,projects:[{project:$project,agent:"hcproj"}]}' > "$sandbox/hc-config.json"
+chmod 600 "$sandbox/hc-config.json"
+remind() {
+	env LLMSEND_HC="$fake_hc" LLMSEND_WAKE_STATE="$sandbox/wake" LLMSEND_HC_OBSERVE_GAP=0 \
+		LLMSEND_HC_CONFIG="$sandbox/no-hc-config.toml" "$cli" --config "$sandbox/hc-config.json" "$@" 2>>"$sandbox/hc-stderr"
+}
+sends() { wc -l < "$sandbox/hc-sends" | tr -d ' '; }
+output=$(remind); status=$?
+assert_eq 0 "$status" 'a herdr-core target arms its deadline'
+assert_eq waiting "$(jq -r '.projects[0].status' <<<"$output")" 'first sight waits for the interval'
+sleep 1.1
+output=$(remind --dry-run); status=$?
+assert_eq verified "$(jq -r '.projects[0].recipient_status' <<<"$output")" 'a dry run verifies the agent'
+assert_eq 0 "$(sends)" 'a dry run types nothing'
+output=$(remind); status=$?
+assert_eq 0 "$status" 'a due wake succeeds'
+assert_eq delivered "$(jq -r '.projects[0].status' <<<"$output")" 'a due note wakes the idle agent'
+assert_eq a.md "$(jq -r '.projects[0].receipt' <<<"$output")" 'the receipt names the woken note'
+assert_eq "--if idle --json t5 📬 LLMsend note for you: read and process $hcp/inbox/a.md" "$(cat "$sandbox/hc-sends")" 'one pointer, typed only if idle'
+sleep 1.1
+output=$(remind); status=$?
+assert_eq 0 "$status" 'an already-woken note is not a failure'
+assert_eq already-attempted "$(jq -r '.projects[0].status' <<<"$output")" 'each note wakes the agent once'
+assert_eq 1 "$(sends)" 'no second wake for the same note'
+printf 'second\n' > "$hcp/inbox/b.md"
+remind > /dev/null; sleep 1.1
+output=$(remind)
+assert_eq b.md "$(jq -r '.projects[0].receipt' <<<"$output")" 'a new note gets its own wake'
+assert_eq "--if idle --json t5 📬 LLMsend note for you: read and process $hcp/inbox/b.md" "$(tail -n 1 "$sandbox/hc-sends")" 'the new wake points at the new note'
+printf 'third\n' > "$hcp/inbox/c.md"
+remind > /dev/null; sleep 1.1; hc_ls working
+output=$(remind); status=$?
+assert_eq 3 "$status" 'a busy agent defers'
+assert_eq deferred "$(jq -r '.projects[0].status' <<<"$output")" 'the deferral is reported'
+assert_eq 2 "$(sends)" 'nothing typed at a busy agent'
+assert_eq '' "$(cat "$sandbox/hc-stderr")" 'supervisor runs keep stderr clean'
+jq -n --arg project "$hcp" --arg state "$sandbox/hc-state" \
+	'{version:1,state_dir:$state,projects:[{project:$project,agent:"hcproj",thread:"00000000-0000-0000-0000-000000000001",socket:"/x.sock"}]}' > "$sandbox/both.json"
+chmod 600 "$sandbox/both.json"
+"$cli" --config "$sandbox/both.json" > /dev/null 2>&1; status=$?
+assert_eq 1 "$status" 'a target is either a herdr-core agent or a native thread, never both'
 finish_tests inbox-reminder-integration

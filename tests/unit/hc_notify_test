@@ -173,6 +173,16 @@ assert_contains "$(jq -r .reason <<<"$out")" 'draft_wait is 10s' "short hold exp
 assert_eq "$before" "$(sends)" "nothing sent under a short hold"
 command rm -f -- "$sandbox/hc-config.toml"
 
+# Once per note rests on the attempt record: an attempt that cannot be recorded (a
+# read-only state directory under a service sandbox) is never typed.
+printf 'seventh\n' >>"$note"; reset_screens
+: >"$sandbox/not-a-dir"
+before="$(sends)"
+out="$(LLMSEND_WAKE_STATE="$sandbox/not-a-dir/state" "$hcn" t5 --wake "$note" 2>/dev/null)"
+assert_eq 3 "$?" "an unrecordable attempt defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'cannot record' "the deferral names the missing record"
+assert_eq "$before" "$(sends)" "nothing typed without a recorded attempt"
+
 # Only a Markdown note in the recipient's own inbox; --dry-run reads but types nothing.
 before="$(sends)"; reset_screens
 "$hcn" t5 --wake "$sandbox/other/inbox/n.md" >/dev/null; assert_eq 1 "$?" "another project's note refused"

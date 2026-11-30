@@ -242,6 +242,14 @@ otherwise demonstrates that it consumed the file.
 Use this only when the owner has explicitly authorized terminal wakes in the
 current scope or a discoverable local policy records that authorization.
 
+**Standing authorization (Peter, 2026-11-30):** "it's better for me to be
+overtyped than to have agents miss inbox notes." The scheduled idle-agent
+supervisor (the reminder runtime's herdr-core targets, below) may type a wake
+pointer into a configured herdr-core agent's terminal without a per-message
+sender authorization, through `hc-notify --wake` and all of its checks, once
+per note. This covers that supervisor only; an ad hoc sender still needs its
+own authorization in scope.
+
 Use the tested helper rather than assembling screen reads and keystrokes:
 
 ```bash
@@ -308,6 +316,14 @@ an already-loaded thread's UUID, cwd and idle state, then submits through the
 existing daemon. It leaves terminal drafts untouched. Immediate changed-inbox
 hooks and monitors remain enabled. A native acceptance receipt is not proof
 that the recipient consumed the notes.
+
+Its herdr-core targets are the idle-agent supervisor, for agents with no
+app-owned wake (Codex TUIs that are not app-server-owned, Antigravity, Grok).
+A target names the agent instead of a native thread. When a note is due, the
+runtime wakes the agent through `hc-notify --wake`, pointing at the oldest
+pending note not yet attempted on that terminal: once per note, under the
+standing authorization recorded above. Claude agents need no target; their
+monitor already wakes them without typing.
 
 ### Idle Claude sessions
 

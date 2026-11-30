@@ -127,8 +127,9 @@ case $status in
 esac
 
 # Claim before typing: after a crash the outcome is uncertain and must not be repeated.
-mkdir -p "$STATE"
-json --arg n "$note_real" --arg t "$address" --arg when "$(date -Iseconds)" '{note:$n, terminal:$t, when:$when}' >"$record"
+# Without a written claim, once per note cannot hold, so nothing is typed.
+{ mkdir -p "$STATE" && json --arg n "$note_real" --arg t "$address" --arg when "$(date -Iseconds)" \
+	'{note:$n, terminal:$t, when:$when}' >"$record"; } 2>/dev/null || defer "cannot record the attempt in $STATE"
 pointer="📬 LLMsend note for you: read and process $note_real"
 reply=$(timeout "$bound" "$HC" send "${guard[@]}" --json "$address" "$pointer" 2>&1)
 rc=$?

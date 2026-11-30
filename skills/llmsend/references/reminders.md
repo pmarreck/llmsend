@@ -33,9 +33,41 @@ its parent must exist. State records are 0600. Keep inboxes outside public
 version control. Configuration has at most 64 distinct canonical projects;
 an inbox has at most 4096 direct entries. Exceeding a limit fails visibly.
 
+## Herdr-core targets (the idle-agent supervisor)
+
+A project entry may name a herdr-core agent instead of a native thread:
+
+```json
+{ "project": "/absolute/project", "agent": "project-space-or-terminal" }
+```
+
+`agent` is what `hc-notify` accepts: a terminal address, a terminal name or
+a space name. It must resolve to exactly one live agent, whose cwd's `inbox/`
+holds the notes. A target is an agent or a thread, never both. When a note is
+due, the runtime verifies the agent with a plain notice (nothing typed). It
+then runs `hc-notify AGENT --wake NOTE` on the oldest pending note not yet
+attempted on that terminal:
+
+- `submitted` is `delivered`, with the note's name as the receipt.
+- An agent that is working or blocked, or a composer that is not provably
+  empty, is `deferred`. Nothing is typed, and the bounded retry applies.
+- An uncertain send is `unconfirmed` and is never repeated.
+- When every pending note was already attempted, the run is
+  `already-attempted`. Nothing is typed, it is not a failure, and the next
+  check comes one interval later.
+
+So each note wakes the agent at most once, as the owner chose on 2026-11-30.
+A short interval (a few minutes) suits these targets; use a separate config
+file when native targets keep the hourly default. `hc` comes from
+`LLMSEND_HC` or PATH. Attempt records go to `LLMSEND_WAKE_STATE` (default
+`~/.local/state/llmsend-wake/hc`), which the service must be able to write:
+an unwritable record defers instead of typing.
+
+## Package
+
 The package attribute is `packages.<system>.inboxRemind`; `default` includes
-it. LuaJIT, LuaFileSystem, lua-cjson, coreutils and Websocat are packaged
-runtime dependencies. The tested deployment is a Linux user service. The
+it. LuaJIT, LuaFileSystem, lua-cjson, coreutils, Websocat, jq and gawk are
+packaged runtime dependencies (the last two for herdr-core targets). The tested deployment is a Linux user service. The
 portable adapters also contain macOS support; native macOS execution has not
 been verified for this feature.
 

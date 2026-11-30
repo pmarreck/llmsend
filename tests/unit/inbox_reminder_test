@@ -2,7 +2,7 @@
 set -u
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 failures=0
-for suite in inbox_reminder native_delivery; do
+for suite in inbox_reminder native_delivery hc_delivery; do
 	output=$(luajit "$root/tests/unit/${suite}_test.lua" "$root" 2>&1)
 	status=$?
 	printf '%s\n' "$output"

@@ -44,7 +44,9 @@
           };
           inboxRemind = pkgs.writeShellApplication {
             name = "llmsend-inbox-remind";
-            runtimeInputs = [ pkgs.coreutils pkgs.websocat wakeLua ];
+            # jq and gawk serve herdr-core targets, which run hc-notify; hc itself
+            # comes from LLMSEND_HC or the caller's PATH.
+            runtimeInputs = [ pkgs.coreutils pkgs.websocat pkgs.jq pkgs.gawk wakeLua ];
             text = ''
               export LLMSEND_SCRIPT_DIR=${./skills/llmsend/scripts}
             '' + builtins.readFile ./skills/llmsend/scripts/inbox-remind;
@@ -82,6 +84,35 @@
               LLMSEND_WAKE_STATE="$TMPDIR/state" ${packages.notifySession}/bin/llmsend-notify-session \
               p --wake "$HOME/p/inbox/n.md")"
             test "$(${pkgs.jq}/bin/jq -r .status <<< "$result")" = submitted
+            ${pkgs.gnugrep}/bin/grep -q -- '--if idle --json t5' "$TMPDIR/sent"
+            touch "$out"
+          '';
+          # The packaged idle-agent supervisor wakes a herdr-core agent with no
+          # inherited PATH (as under its user service): first sight waits, the
+          # next scan after the interval submits one wake through hc.
+          inbox-remind-hc = pkgs.runCommand "llmsend-inbox-remind-hc" { } ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME/p/inbox"
+            printf 'note\n' > "$HOME/p/inbox/n.md"
+            cat > hc <<EOF
+            #!${pkgs.bash}/bin/bash
+            case \$1 in
+              ls) printf '{"terminals":[{"address":"t5","state":"live","agent":"codex","status":"idle","cwd":"%s","where":"p / AI"}]}' "$HOME/p" ;;
+              read) printf 'output\n\n› \n\n  model · ~/p\n' ;;
+              send) printf '%s\n' "\$*" > "$TMPDIR/sent"; echo '{"turn":1}' ;;
+            esac
+            EOF
+            chmod +x hc
+            printf '{"version":1,"interval_seconds":1,"state_dir":"%s","projects":[{"project":"%s","agent":"p"}]}' \
+              "$TMPDIR/state" "$HOME/p" > config.json
+            chmod 600 config.json
+            remind() {
+              ${pkgs.coreutils}/bin/env -i HOME="$HOME" LLMSEND_HC="$PWD/hc" LLMSEND_WAKE_STATE="$TMPDIR/wake" \
+                LLMSEND_HC_OBSERVE_GAP=0 ${packages.inboxRemind}/bin/llmsend-inbox-remind --config "$PWD/config.json"
+            }
+            test "$(remind | ${pkgs.jq}/bin/jq -r '.projects[0].status')" = waiting
+            ${pkgs.coreutils}/bin/sleep 1.1
+            test "$(remind | ${pkgs.jq}/bin/jq -r '.projects[0].status')" = delivered
             ${pkgs.gnugrep}/bin/grep -q -- '--if idle --json t5' "$TMPDIR/sent"
             touch "$out"
           '';
