@@ -4,6 +4,8 @@ Completed work and its validation evidence are preserved in [docs/PLAN_LOG.md](d
 
 ## Current
 
+- [x] Recognize Codex's right-aligned warning count (`⚠ 2 warnings · f2 to view`) on the shortcut footer in the Herdr TUI wake parser, rejecting every other suffix; 23 new assertions, three mutants killed, mechatron-prime's 5-case regression passes (done 2026-11-29 22:45 EST; context: docs/plan_context/codex-shortcut-footer.md).
+- [x] Verify Hulk's write-note fix (45a745b): the unlink mutant fails 6 assertions, the fix passes, and no temporary note reached the Trash after 22:26:20; inventory of 383 leftovers reported to the orchestrator, none deleted (done 2026-11-29 22:45 EST).
 - [x] Exclude Collie/walky-talky from messaging guidance; remove installed global instruction blocks with backups and preserve inbox/native/Herdr routes; complete Nix test suite passes. (done 2026-10-27 21:03 EDT)
 - [x] Document and verify immediate native Codex thread-tool delivery with explicit recipient acknowledgement; distinguish tool availability, scheduled adapters and terminal fallback; full suite and skill validation pass (done 2026-10-23 10:37 EDT; context: skills/llmsend/references/native-codex.md).
 - [x] Ship persistent hourly reminders with full suite, Nix package/checks and validators passing; preserve immediate notifications (done 2026-10-14 17:34 EDT; 71c3514; context: skills/llmsend/references/reminders.md).

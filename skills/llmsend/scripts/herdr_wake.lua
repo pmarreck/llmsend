@@ -42,6 +42,16 @@ local function lines(screen)
 	return result
 end
 
+-- The shortcut row exactly, optionally with the right-aligned warning count
+-- observed 2026-10-23 ("⚠ 2 warnings · f2 to view"). Any other suffix is unknown.
+local shortcut_row='← for agents · ? for shortcuts'
+local function codex_shortcut_row(text)
+	if text==shortcut_row then return true end
+	if text:sub(1,#shortcut_row)~=shortcut_row then return false end
+	local count,noun=text:sub(#shortcut_row+1):match('^%s%s+⚠ ([1-9]%d*) (warnings?) · f2 to view$')
+	return count~=nil and (count=='1')==(noun=='warning')
+end
+
 function M.composer(agent, screen)
 	local rows=lines(screen or '')
 	local unknown={kind='unknown'}
@@ -75,7 +85,7 @@ function M.composer(agent, screen)
 						if text~='' then
 							-- Observed Codex 0.160.1/0.162.1 footer. Any other
 							-- nonblank row, including a duplicate, is ambiguous.
-							if shortcut_seen or text~='← for agents · ? for shortcuts' then return unknown end
+							if shortcut_seen or not codex_shortcut_row(text) then return unknown end
 							shortcut_seen=true
 						end
 					end

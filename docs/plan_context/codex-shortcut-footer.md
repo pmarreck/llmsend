@@ -9,6 +9,19 @@ and styling, replacing only private status path/name with a generic project.
 The additional row may be recognized only as that exact bottom footer. Other
 text, partial/wrapped footers and extra rows must remain unrecognized.
 
+A capture on 2026-10-23 showed Codex right-aligning a warning count on that
+same row: `← for agents · ? for shortcuts     ⚠ 2 warnings · f2 to view`.
+The exact-row rule rejected it, so wakes to such panes deferred. The row now
+also accepts that one suffix: at least two spaces, `⚠`, a positive count
+without a leading zero whose noun agrees with it (`1 warning`, `2 warnings`),
+then `· f2 to view` ending the row. A one-space gap, a zero or mismatched
+count, extra words, the suffix alone or on its own row, and a repeated
+shortcut row all stay unrecognized. Composer draft detection is unchanged;
+the footer sits below the Context line, outside the composer body.
+
+This applies only to the Herdr TUI helper (`herdr_wake.lua`). The herdr-core
+check (`hc_composer.lua`) reads plain text and never inspects this footer.
+
 Recognizing a composer does not prove the lifecycle is idle. Both captured
 panes independently reported `agent_status: unknown`; one also lacked its
 native conversation identity in Herdr's agent discovery response. These are

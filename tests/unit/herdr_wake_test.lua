@@ -61,6 +61,24 @@ for _,tail in ipairs({
 	eq('unknown',wake.composer('codex',plain_codex('')..tail).kind,'unknown extra footer rejected '..tail)
 end
 eq('unknown',wake.composer('codex',e..'1m› '..e..'0m\n\n'..shortcut).kind,'shortcut requires Context footer')
+-- Observed 2026-10-23: Codex right-aligns a warning count on the shortcut row.
+local warnings='     ⚠ '..e..'38;2;196;167;103m2 warnings '..e..'0m· '..e..'1mf2 '..e..'0mto view'
+eq('empty',wake.composer('codex',observed_codex..warnings).kind,'observed two-warning suffix')
+eq('empty',wake.composer('codex',observed_codex..'     ⚠ 1 warning · f2 to view').kind,'singular warning suffix')
+eq('empty',wake.composer('codex',plain_codex('')..shortcut..warnings).kind,'warning suffix on ANSI shortcut variant')
+for _,draft in ipairs({'x','Ask Codex to do anything','🙂','[Pasted text #1]'}) do
+	eq('draft',wake.composer('codex',plain_codex(draft)..shortcut..warnings).kind,'warning suffix retains solid draft '..draft)
+	eq('draft',wake.composer('codex',plain_codex('',draft..'\r\n')..shortcut..warnings).kind,'warning suffix retains wrapped draft '..draft)
+end
+for _,suffix in ipairs({
+	' ⚠ 2 warnings · f2 to view', '     ⚠ 0 warnings · f2 to view', '     ⚠ 02 warnings · f2 to view',
+	'     ⚠ 1 warnings · f2 to view', '     ⚠ 2 warning · f2 to view', '     ⚠ 2 warnings · f2 to view now',
+	'     ⚠ 2 warnings', '     2 warnings · f2 to view', '     ⚠ two warnings · f2 to view',
+	'\n     ⚠ 2 warnings · f2 to view', '     ⚠ 2 warnings · f2 to view\n← for agents · ? for shortcuts',
+}) do
+	eq('unknown',wake.composer('codex',observed_codex..suffix).kind,'unrecognized warning suffix rejected '..suffix)
+end
+eq('unknown',wake.composer('codex',plain_codex('')..'     ⚠ 2 warnings · f2 to view').kind,'warning suffix requires the shortcut row')
 for agent, screen in pairs(screens) do
 	eq('empty', wake.composer(agent, screen).kind, agent..' observed empty/suggestion')
 end
