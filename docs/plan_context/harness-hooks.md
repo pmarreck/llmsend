@@ -1,65 +1,61 @@
 # Inbox-awareness hooks for Grok and Antigravity
 
-`inbox-awareness-hook` is wired into Claude and Codex (`UserPromptSubmit` and
-`PostToolUse`). Grok and Antigravity agents get no inbox awareness at all:
-they notice notes only when a person points them at one. Findings below come
-from each harness's installed docs and config, read on 2026-11-30 without
-starting a session. Re-check the versions before wiring.
+Both adapters are implemented and installed. The owner authorized these PLAN
+items on 2026-11-30. They run only during existing agent activity; installing
+these configurations starts or wakes no agent. Claude's monitor remains enabled,
+and the separate scheduled reminder runtime remains suspended.
 
 ## Grok (1.0.92)
 
-- Docs: `~/.grok/docs/user-guide/10-hooks.md`. Hooks live in
-  `~/.grok/hooks/*.json` (Claude-style `{"hooks":{Event:[{matcher,hooks:[…]}]}}`)
-  or `[[hooks.<Event>]]` tables in `~/.grok/config.toml`. They run only in
-  trusted folders.
-- `PostToolUse`: `hookSpecificOutput.additionalContext` reaches the model after
-  the tool result, wrapped as a system reminder and capped at 10,000
-  characters. A non-zero exit drops it.
-- `UserPromptSubmit`: stdout is discarded, so there is no prompt-time context.
-  A note is surfaced only after the agent's first tool call in a turn.
-- Input: `sessionId`/`session_id`, `cwd`, `workspaceRoot`, `hook_event_name`.
-  The hook's existing field fallbacks already cover these.
-- Change: no script change expected. Add one file,
-  `~/.grok/hooks/inbox-awareness.json`:
+The shared hook accepts Grok's `sessionId`, `cwd`/`workspaceRoot` and canonical
+`hook_event_name` alias. `PostToolUse` supports `additionalContext`, capped at
+10,000 characters; `UserPromptSubmit` discards stdout. Folder trust is required.
 
-  ```json
-  {"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"\"$HOME/Code/llmsend/skills/llmsend/scripts/inbox-awareness-hook\"","timeout":5}]}]}}
-  ```
+Install [the configuration template](../../skills/llmsend/references/hooks/grok.json)
+as `~/.grok/hooks/inbox-awareness.json`. The direct global configuration is
+installed. `grok inspect --json` confirms discovery, including a trusted project.
 
-  Verify with fixture input in Grok's shape, then live, by watching a Grok
-  agent's next tool call surface a pending note.
+The initial assumption that Grok had no hook was incorrect: inspection found it
+already inherited the same command from Claude settings through default
+compatibility. Both registrations remain visible in inspection. Grok's installed
+hook documentation specifies that identical command/argument/environment
+handlers across layers execute once per call. The explicit Grok configuration
+uses the identical command, preserving that documented deduplication behavior.
 
 ## Antigravity (1.5.19)
 
-- Docs: `~/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`.
-  Hooks live in `~/.gemini/config/hooks.json`. Each top-level key names a hook,
-  under which come the events `SessionStart`, `PreToolUse`, `PostToolUse`,
-  `PreInvocation`, `PostInvocation` and `Stop`.
-- `PostToolUse` expects `{}` and cannot add context.
-- `PreInvocation` runs before every model call, both on the user's prompt and
-  after each tool round. It can add context by printing
-  `{"injectSteps":[{"systemMessage":{"systemMessage":"TEXT"}}]}`. Such a
-  message persists in the conversation's trajectory.
-- Input is camelCase: `conversationId`, `workspacePaths`, `cwd`,
-  `hookEventName`, `lastUserInput`, and more.
-- Change: an `--harness agy` mode (or a thin adapter) for the hook. It takes
-  the session from `conversationId` and the working directory from `cwd` or
-  the first of `workspacePaths`, and it prints `injectSteps` instead of
-  `hookSpecificOutput`. Nothing is printed when there is nothing to say.
-  Then wire it:
+`PreInvocation` runs before every model call, including after tool rounds.
+`PostToolUse` expects `{}` and cannot inject context. The shared hook's
+`--harness agy` mode accepts only `PreInvocation`, reads `conversationId`, uses
+nonempty `cwd` or the first `workspacePaths` entry, and emits:
 
-  ```json
-  "inbox": {"PreInvocation":[{"type":"command","command":"$HOME/Code/llmsend/skills/llmsend/scripts/inbox-awareness-hook --harness agy","timeout":5}]}
-  ```
+```json
+{"injectSteps":[{"systemMessage":{"systemMessage":"context"}}]}
+```
 
-  `PreInvocation` fires before every model call, so the hook's per-session
-  deduplication and hourly spacing matter here even more than elsewhere.
-  Test that a silent result really prints nothing Antigravity would inject.
-  No Antigravity agent is live as of 2026-11-30, so live verification needs
-  one.
+Merge [the named inbox template](../../skills/llmsend/references/hooks/antigravity.json)
+into `~/.gemini/config/hooks.json`. It is installed, preserving the existing
+named hooks. Prior configuration bytes and mutation-target metadata are retained
+privately for rollback. Empty inboxes and deduplicated notices print zero bytes.
 
-## Order
+## Verification and remaining limits
 
-Both build on the hourly still-pending reminder, which should ship first, so
-each harness gets the finished behavior. Neither change starts or wakes an
-agent; both only add context when the agent is already acting.
+- Tests derive envelope and event expectations from the installed harness docs:
+  Grok's `user-guide/10-hooks.md` and Antigravity's customization `docs/hooks.md`.
+- The Antigravity regression failed nine assertions against the prior hook;
+  the adapter passes them. Grok-shaped fixture input verifies its existing input
+  contract and hourly context.
+- The complete `./test` includes the new harness suite. It covers templates,
+  session/project isolation, cwd precedence and fallback, exact hourly boundaries,
+  immediate content changes, empty-output silence and PLAN reminders on removal.
+- Four adapter mutants are detected: malformed nested output, collapsed
+  conversation identity, missing workspace fallback, and `{}` during silence.
+- Full local suite, `nix build`, skill validator and plugin validator pass.
+- **Live model receipt remains pending for both harnesses.** Grok was idle at
+  inspection, and no Antigravity agent was running. Configuration discovery and
+  direct command fixtures are not model-delivery evidence. Verify receipt when
+  each harness next naturally acts; do not start or wake an agent for this test.
+
+Claude's live hourly verification is tracked separately in PLAN and
+[the hourly evidence](hourly-hook-reminders.md). Codex received a real post-tool
+reminder there, with its elapsed hour explicitly simulated.

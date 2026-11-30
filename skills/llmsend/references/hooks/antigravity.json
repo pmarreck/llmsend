@@ -1,0 +1,11 @@
+{
+  "inbox": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"$HOME/Code/llmsend/skills/llmsend/scripts/inbox-awareness-hook\" --harness agy",
+        "timeout": 5
+      }
+    ]
+  }
+}

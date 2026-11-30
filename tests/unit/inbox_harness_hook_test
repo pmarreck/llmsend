@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -u
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$root/tests/testlib"
+hook="$root/skills/llmsend/scripts/inbox-awareness-hook"
+configs="$root/skills/llmsend/references/hooks"
+assert_eq PostToolUse "$(jq -r '.hooks | keys | join(",")' "$configs/grok.json")" "Grok template registers only its context-capable event"
+assert_contains "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$configs/grok.json")" 'inbox-awareness-hook' "Grok template calls the shared hook"
+assert_eq PreInvocation "$(jq -r '.inbox | keys | join(",")' "$configs/antigravity.json")" "Antigravity template registers its context-capable event"
+assert_contains "$(jq -r '.inbox.PreInvocation[0].command' "$configs/antigravity.json")" '--harness agy' "Antigravity template selects its adapter"
+sandbox="$(mktemp -d "${TMPDIR:-/tmp}/llmsend-harness.XXXXXX")" || exit 1
+trap 'rm -rf -- "$sandbox"' EXIT
+project="$sandbox/project with spaces"
+other="$sandbox/other project"
+mkdir -p "$project/inbox" "$other/inbox" "$sandbox/state"
+printf '# PLAN\n' > "$project/PLAN.md"
+note="$project/inbox/one.frontmatter.md"
+printf -- '---json\n{"subject":"Harness note","sender":"peer","datetime":"2026-11-18T11:06:40Z"}\n---\nprivate body\n' > "$note"
+touch -d @1795950000 "$note"
+errors="$sandbox/stderr"
+: > "$errors"
+payload=""
+run_hook() { # NOW [ARGS...]
+	local now="$1"; shift
+	printf '%s' "$payload" | env LLMSEND_HOOK_STATE_DIR="$sandbox/state" LLMSEND_HOOK_NOW="$now" TZ=UTC "$hook" "$@" 2>> "$errors"
+}
+agy_context() { printf '%s' "$1" | jq -r '.injectSteps[0].systemMessage.systemMessage'; }
+
+# Grok's real envelope includes the PascalCase snake_case event alias. Its
+# camelCase event is snake_case, unlike Claude's and Codex's event spelling.
+payload="$(jq -cn --arg cwd "$project" '{sessionId:"grok-1",cwd:$cwd,workspaceRoot:$cwd,hook_event_name:"PostToolUse",hookEventName:"post_tool_use"}')"
+out="$(run_hook 1796000000)"
+assert_contains "$out" "$note" "Grok-shaped input sees pending paths"
+assert_eq PostToolUse "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "Grok uses its canonical event alias"
+assert_absent "$out" 'private body' "Grok exposes no note body"
+assert_eq "" "$(run_hook 1796003599)" "Grok deduplicates before the hour"
+assert_contains "$(run_hook 1796003600)" 'oldest sent 2026-11-18 11:06 UTC' "Grok receives an hourly reminder"
+
+# Antigravity's contract comes from its installed PreInvocation documentation:
+# conversationId, workspacePaths, nested injectSteps.systemMessage.
+payload="$(jq -cn --arg cwd "$project" '{conversationId:"agy-1",workspacePaths:[$cwd],hookEventName:"PreInvocation"}')"
+out="$(run_hook 1796000000 --harness agy)"
+assert_eq 0 "$?" "Antigravity never blocks"
+context="$(agy_context "$out")"
+assert_contains "$context" "$note" "Antigravity resolves workspacePaths without cwd"
+assert_contains "$context" 'Pending LLMsend inbox notes (1)' "Antigravity emits the initial context"
+assert_eq 1 "$(printf '%s' "$out" | jq '.injectSteps | length')" "Antigravity injects one system step"
+assert_eq 'injectSteps' "$(printf '%s' "$out" | jq -r 'keys | join(",")')" "Antigravity emits only its documented output envelope"
+assert_absent "$out" 'hookSpecificOutput' "Antigravity never emits the Claude envelope"
+assert_absent "$out" 'private body' "Antigravity exposes no note body"
+assert_eq "" "$(run_hook 1796003599 --harness agy)" "Antigravity emits zero bytes between reminders"
+out="$(run_hook 1796003600 --harness agy)"
+assert_contains "$(agy_context "$out")" 'still unhandled (1; oldest sent 2026-11-18 11:06 UTC)' "Antigravity receives hourly context"
+assert_eq "" "$(run_hook 1796003601 --harness agy)" "Antigravity restarts its hour"
+
+# cwd takes precedence over workspacePaths; project and conversation identities
+# independently isolate state. Empty or null cwd must fall back to workspacePaths.
+payload="$(jq -cn --arg cwd "$other" --arg workspace "$project" '{conversationId:"agy-1",cwd:$cwd,workspacePaths:[$workspace],hookEventName:"PreInvocation"}')"
+assert_eq "" "$(run_hook 1796003601 --harness agy)" "cwd takes precedence and another project stays empty"
+payload="$(jq -cn --arg cwd "$project" '{conversationId:"agy-2",cwd:$cwd,workspacePaths:["/does/not/exist"],hookEventName:"PreInvocation"}')"
+assert_contains "$(run_hook 1796003601 --harness agy)" "$note" "another conversation gets its own first notice"
+for empty_cwd in 'null' '""'; do
+	payload="$(jq -cn --arg cwd "$project" --argjson empty "$empty_cwd" '{conversationId:"agy-2",cwd:$empty,workspacePaths:[$cwd],hookEventName:"PreInvocation"}')"
+	assert_eq "" "$(run_hook 1796003602 --harness agy)" "empty cwd falls back without changing the session root"
+done
+payload="$(jq -cn --arg cwd "$project" '{conversationId:"agy-2",workspacePaths:[$cwd],hookEventName:"PreInvocation"}')"
+printf 'edited\n' >> "$note"
+assert_contains "$(run_hook 1796003610 --harness agy)" 'Pending LLMsend inbox notes' "Antigravity sees immediate content changes"
+mv "$note" "$sandbox/handled.md"
+out="$(run_hook 1796003611 --harness agy)"
+context="$(agy_context "$out")"
+assert_contains "$context" 'Harness note (from peer)' "Antigravity names a departed note"
+assert_contains "$context" "$project/PLAN.md" "Antigravity retains the PLAN reminder"
+assert_eq "" "$(run_hook 1797000000 --harness agy)" "Antigravity stays silent for an empty inbox"
+
+# An output for a different Antigravity event would have the wrong contract.
+mv "$sandbox/handled.md" "$note"
+payload="$(jq -cn --arg cwd "$project" '{conversationId:"agy-3",cwd:$cwd,hookEventName:"PostToolUse"}')"
+assert_eq "" "$(run_hook 1797000001 --harness agy)" "Antigravity injects only on PreInvocation"
+assert_eq "" "$(run_hook 1797000001 --harness unknown)" "unknown harnesses defer silently"
+assert_eq 0 "$?" "unknown harnesses never block"
+assert_eq "" "$(cat "$errors")" "harness adapters keep stderr clean"
+finish_tests inbox-harness-hook

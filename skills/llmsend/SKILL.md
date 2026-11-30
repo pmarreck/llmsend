@@ -390,6 +390,22 @@ The command returns the event name it received, so the same executable serves
 both hook types. It never reads terminal dimensions or screen contents; resizing
 and reflow therefore cannot affect its verdict.
 
+For Grok, install [the PostToolUse configuration](references/hooks/grok.json)
+as `~/.grok/hooks/inbox-awareness.json`. Grok also discovers Claude settings
+by default and deduplicates identical handlers across layers. Hooks require
+folder trust; `UserPromptSubmit` discards stdout, so context arrives after the
+next tool call. Grok caps additional context at 10,000 characters.
+
+For Antigravity, merge [the named inbox configuration](references/hooks/antigravity.json)
+into `~/.gemini/config/hooks.json`, preserving other named hooks. It invokes
+`inbox-awareness-hook --harness agy` only on `PreInvocation`, before each
+model call. This adapter reads `conversationId`, resolves `cwd` or the first
+`workspacePaths` entry, and emits nested `injectSteps.systemMessage` context.
+It prints nothing between notices or for an empty inbox. Antigravity's
+`PostToolUse` cannot inject this context. These configurations take effect
+through the harness's normal configuration loading, without starting or waking
+an agent; verify receipt during that harness's next normal activity.
+
 When notified, process each note to completion, in this order:
 
 1. Run `frontmatter --json -- PATH...` to triage new-format notes without

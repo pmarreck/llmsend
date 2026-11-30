@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/Code/llmsend/skills/llmsend/scripts/inbox-awareness-hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
