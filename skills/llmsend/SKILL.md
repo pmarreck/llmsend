@@ -249,7 +249,9 @@ for any project. All reminder watches were removed and the timer was masked
 the same afternoon. The idle-agent design is shelved for a rethink (context:
 `docs/plan_context/idle-agent-supervisor.md`). Earlier that day Peter had
 authorized the supervisor ("it's better for me to be overtyped than to have
-agents miss inbox notes"). The suspension supersedes that.
+agents miss inbox notes"). The suspension supersedes that. It does not cover
+the Claude plugin's inbox monitor: Peter confirmed the same day that it keeps
+waking idle Claude sessions when their inbox changes. It types nothing.
 
 Use the tested helper rather than assembling screen reads and keystrokes:
 

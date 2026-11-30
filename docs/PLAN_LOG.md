@@ -131,3 +131,4 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 
 - [x] [Current] Recognize the observed Codex shortcut footer without accepting unknown lifecycle states or weakening draft/resize protections; full suite and Nix package/test checks pass (done 2026-10-09 23:38 EDT; context: docs/plan_context/codex-shortcut-footer.md).
 - [x] [Orchestrator backlog] Codex launcher migration: Peter decided 2026-11-30 it is not needed now (herdr-core's idle-checked wake covers it); revisit only if wakes misfire.
+- [x] [Owner question 2026-11-30] Should the Claude plugin's inbox monitor keep waking idle Claude sessions now that scheduled wakes are suspended? Answer: yes (Peter, 2026-11-30); recorded in SKILL.md beside the suspension.
