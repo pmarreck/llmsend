@@ -23,16 +23,18 @@ if those routes are unavailable, retain the note and report the limitation.
 
 ## herdr-core
 
-Project agents now run in herdr-core (`hc`), the runtime behind the Herdr
-desktop and phone apps (Peter, 2026-11-28). The Herdr TUI workflow below still
-applies inside a TUI session. Inside an hc terminal (`HC_TERMINAL_SOCKET` is
-set), `scripts/notify-session` uses its herdr-core backend, `scripts/hc-notify`:
+Use Herdr App and herdr-core (`hc`) for current project-agent delivery. Read
+`hc --skill` and `herdr-app --skill` for their installed contracts. The shared
+`herdr-runtime` skill explains which controls apply. Inside an hc terminal
+(`HC_TERMINAL_SOCKET` is set), `scripts/notify-session` uses its herdr-core
+backend, `scripts/hc-notify`:
 
 - Name an agent by its terminal address (`t5`), its name, or its space; `hc ls`
   shows each terminal's `where` as `space / tab`. Shells are not agents, and an
   ambiguous space name is refused.
-- herdr-core has no notification API, so a plain notice reports that the durable
-  note is the delivery.
+- The installed core API has no human-notification method. A plain notice in
+  this backend confirms the durable note. Herdr App mods have a separate
+  `notify` API for desktop toasts.
 - `--wake NOTE` submits a one-line pointer to an agent that is idle (`hc send
   --if idle`, checked atomically) or done (its turn finished and nobody has
   looked yet; `--if` takes only idle or working, so that send has no `--if`).
@@ -87,13 +89,13 @@ agent-directed message must have a durable note.
 
 ## Prerequisites
 
-- Keep one project per named Herdr workspace; normally its label and live agent
-  name equal the project directory basename. Match canonical cwd too. Workspace
-  labels, live agent names and native conversation IDs are different identities.
-- Before Herdr TUI controls, verify `test "${HERDR_ENV:-}" = 1` and read
-  `herdr --skill` for the installed contract; for herdr-core, see above. Outside the intended Herdr session,
-  durable notes remain available; do not fabricate context variables or attach
-  to another client's focused session to deliver a notice.
+- Keep one project per named Herdr space. Match the project label, canonical
+  cwd and live agent. A space label, terminal address and native conversation
+  ID identify different things.
+- Use legacy TUI controls only for an explicitly requested TUI recipient.
+  Before issuing them, verify `test "${HERDR_ENV:-}" = 1` and read
+  `herdr --skill`. Outside the intended session, use durable delivery.
+  Do not fabricate context variables or attach to another client's focused session.
 - Install the complete Claude plugin, including its always-on inbox monitor.
   A plain skill symlink loads instructions but cannot load the monitor.
 - Install the awareness hook for both `UserPromptSubmit` and `PostToolUse` in
@@ -110,21 +112,22 @@ agent-directed message must have a durable note.
 ### 1. Resolve the recipient
 
 Bare `RECIPIENT` means local. `RECIPIENT@HOST` means a project/agent on the
-Tailscale MagicDNS host. Resolve the unique live agent or explicit pane handle;
-do not confuse the workspace label with an agent name.
+Tailscale MagicDNS host. Resolve the unique live agent or explicit terminal
+address in the intended project.
 
-For local Herdr discovery:
+For local herdr-core discovery:
 
 ```bash
-herdr agent list
-herdr workspace list
-herdr agent get "$target"
+hc ls --json
+hc get --json "$target"
 ```
 
-Read cwd, backend, pane and native `agent_session` identity from JSON, and confirm
-the intended project root. If several agents match, resolve the ambiguity before
-notification. If the workspace exists but its agent exited, use `erect-agent-stack`
-to restore it only when starting that recipient is within the requested scope.
+Confirm cwd, the live agent kind and the terminal address. For an explicitly
+requested legacy TUI recipient, use `herdr agent list`, `herdr workspace list`
+and `herdr agent get "$target"` from the intended TUI session. If several
+agents match, resolve the ambiguity before notification. If the agent exited,
+use `erect-agent-stack` to restore it only when starting that recipient is
+within the requested scope.
 A known project inbox can receive a note even with no live agent.
 For an orchestrator without a project checkout, honor its explicitly configured
 inbox. Do not infer that `$HOME/inbox` belongs to the human, or override a known
@@ -228,11 +231,11 @@ skills/llmsend/scripts/notify-session "$target" \
   "📬 Inbox note delivered: $recipient_dir/inbox/$notefile"
 ```
 
-`$target` is a unique live agent name or explicit pane ID. This form verifies
-the live recipient then emits a session-wide human notification using Herdr's
-installed API. Without `--wake`, it never writes terminal input. Notification failure leaves the
-durable note intact; report that distinction. `LLMSEND_HERDR` can select the
-installed client for testing/configuration, but does not select a server session.
+`$target` is a unique live agent name or explicit terminal address. Use this
+form to verify the live recipient and report durable delivery in herdr-core.
+On the legacy TUI it can emit a session-wide human notification. This form
+leaves terminal input untouched. `LLMSEND_HERDR` selects a legacy TUI client
+for testing or configuration. Server context still comes from the environment.
 
 Do not claim the recipient agent has read the note until it acknowledges or
 otherwise demonstrates that it consumed the file.
