@@ -121,3 +121,12 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 
 - [x] [Current] Clarify human-versus-agent routing in the shared skill (done 2026-09-16; retained history in docs/PLAN_LOG.md).
 - [x] [Current] Review outstanding documentation and housekeeping; full suite, Nix build/checks, skill/plugin validation and plan lint passed (done 2026-09-27 16:06 EDT).
+
+## Orchestrator backlog handoff 2026-11-30: items not carried into PLAN
+
+- [x] [Orchestrator backlog] Add owner-approved stale-draft fallback for inbox reminders after at least 60 seconds unchanged (exact recoverable capture, recheck, guarded submission, restoration without Enter). Not carried over: the boundary was verified 2026-10-14 and draft displacement stays disabled because no runtime exposes an exact editor buffer; herdr-core's `hc read` is plain rendered text, so this still holds (context: skills/llmsend/references/reminders.md).
+- [x] [Orchestrator backlog] Migrate Codex launchers to shared app-server-owned threads, record each live thread identity, and add a broker that sends `turn/start` only to that registered thread. Not carried over: the broker half exists (native_delivery.lua verifies the configured thread's UUID, cwd and idle state before `turn/start`; the reminder config is the thread registry). Launchers belong to whoever owns agent launch (herdr-core, erect-agent-stack), not llmsend; whether to migrate at all, now that herdr-core wakes Codex TUIs with an atomic idle check, was referred to Peter via the orchestrator.
+
+## Retired 2026-11-30
+
+- [x] [Current] Recognize the observed Codex shortcut footer without accepting unknown lifecycle states or weakening draft/resize protections; full suite and Nix package/test checks pass (done 2026-10-09 23:38 EDT; context: docs/plan_context/codex-shortcut-footer.md).
