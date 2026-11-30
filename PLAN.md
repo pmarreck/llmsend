@@ -4,7 +4,7 @@ Completed work and its validation evidence are preserved in [docs/PLAN_LOG.md](d
 
 ## Current
 
-- [x] Owner request (via orchestrator): remind the agent to check off or update PLAN when a handled note leaves the inbox; inbox-awareness-hook names the note by subject and sender when the root has a PLAN.md, also outside Git; 30 new assertions, four mutants killed, and the reminder reached this live Claude session when its note was Trashed (done 2026-11-30 13:49 EST; commit 53bb381).
+- [x] Owner request (via orchestrator): remind the agent to check off or update PLAN when a handled note leaves the inbox; inbox-awareness-hook names the note by subject and sender when the root has a PLAN.md, also outside Git; 28 new assertions, four mutants killed, and the reminder reached this live Claude session when its note was Trashed (done 2026-11-30 13:49 EST; commit 53bb381).
 - [x] Recognize Codex's right-aligned warning count (`⚠ 2 warnings · f2 to view`) on the shortcut footer in the Herdr TUI wake parser, rejecting every other suffix; 23 new assertions, three mutants killed, mechatron-prime's 5-case regression passes (done 2026-11-29 22:34 EST; commit 0568ee1; context: docs/plan_context/codex-shortcut-footer.md).
 - [x] Verify Hulk's write-note fix (45a745b): the unlink mutant fails 6 assertions, the fix passes, and no temporary note reached the Trash after 22:26:20; inventory of 383 leftovers reported to the orchestrator, none deleted (done 2026-11-29 22:33 EST).
 - [x] Exclude Collie/walky-talky from messaging guidance; remove installed global instruction blocks with backups and preserve inbox/native/Herdr routes; complete Nix test suite passes. (done 2026-10-27 21:03 EDT)
