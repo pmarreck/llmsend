@@ -12,7 +12,8 @@ is separate from automatic inbox monitoring and the configured reminder timer.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 An agent-neutral skill for durable messaging between projects in Herdr,
-locally or across Tailscale, with Claude and Codex application adapters.
+locally or across Tailscale, with application adapters for Claude, Codex,
+Grok, and Antigravity.
 
 ## Architecture
 
@@ -45,7 +46,11 @@ The implementation lives in `skills/llmsend/`:
   Claude. It defers around human drafts, records attempts to prevent duplicate
   sends, and reports JSON outcomes. Add `--dry-run` for read-only inspection.
 - `scripts/write-note` writes atomic, collision-safe `llmsend/v1` notes from
-  stdin with relevance metadata for body-free triage.
+  stdin with relevance metadata for body-free triage. `--project PROJECT_DIR`
+  publishes the note, then reuses or restores the agent through
+  `erect-agent-stack` and nudges it through herdr-core when idle. `--inbox DIR`
+  publishes the note alone. `notify-session PROJECT_DIR --deliver NOTE`
+  runs the same delivery path for an existing note.
 - `./test` enforces durable delivery and advisory-hook behavior.
 
 ## Install
@@ -97,7 +102,8 @@ also need a restart or `/reload-plugins` after a monitor change.
 
 ## Herdr delivery
 
-Run Herdr controls from the intended managed session (`HERDR_ENV=1`). Discover
+Herdr delivery defaults to herdr-core (`hc`). For the explicitly selected
+legacy TUI, set `LLMSEND_BACKEND=tui` in its managed session (`HERDR_ENV=1`). Discover
 the exact agent/pane and project cwd with `herdr agent list` and `herdr agent get`.
 Write a note with `scripts/write-note` before attempting notification. Read the
 [skill](skills/llmsend/SKILL.md) for the metadata contract and authorized wake

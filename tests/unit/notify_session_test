@@ -5,6 +5,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$root/tests/testlib"
 
 notify="$root/skills/llmsend/scripts/notify-session"
+export LLMSEND_BACKEND=tui
 if [ ! -x "$notify" ]; then
 	fail "missing executable notify-session"
 	finish_tests notify-session

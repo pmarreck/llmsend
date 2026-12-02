@@ -216,7 +216,8 @@ assert_eq 0 "$?" "core terminal context wins over the legacy marker"
 assert_eq submitted "$(jq -r .status <<<"$out")" "Codex wake reports submission"
 assert_eq "--if idle --json t7 📬 LLMsend note for you: read and process $codex_note" "$(tail -n 1 "$calls")" "Codex wake sends only the durable note pointer and requires idle"
 
-HERDR_ENV= "$notify" proj 'Note' 2>/dev/null
-assert_eq 1 "$?" "outside both servers notify-session still refuses"
+HERDR_ENV=1 "$notify" proj 'Note' 2>"$sandbox/err"
+assert_eq 0 "$?" "outside a core terminal the default is still hc"
+assert_contains "$(cat "$sandbox/err")" 'delivery for proj (t5)' "default reaches the hc backend"
 
 finish_tests hc-notify

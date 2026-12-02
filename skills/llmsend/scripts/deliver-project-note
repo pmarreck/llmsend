@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Reuse or restore one project agent after its note has been published.
+set -u
+
+project="${1:-}"
+note="${3:-}"
+dry="${4:-}"
+script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+launcher="${LLMSEND_ERECT_AGENT_STACK:-erect-agent-stack}"
+hc="${LLMSEND_HC:-hc}"
+
+result() {
+	jq -cn --arg status "$1" --arg reason "$2" --arg note "$note" \
+		--arg terminal "${terminal:-}" --arg launch "${outcome:-}" \
+		'{status:$status,reason:$reason,note:$note,terminal:$terminal,launch:$launch}'
+}
+
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ] || [ "$2" != --deliver ] || { [ "$#" = 4 ] && [ "$dry" != --dry-run ]; }; then
+	printf 'Usage: notify-session PROJECT_DIR --deliver NOTE_PATH [--dry-run]\n' >&2
+	exit 2
+fi
+[[ -d "$project" && -f "$note" && ! -L "$note" ]] || { result error 'project or regular note is missing'; exit 2; }
+project="$(cd -- "$project" && pwd -P)" || exit 2
+note="$(realpath -e -- "$note")" || exit 2
+if [[ "${note%/*}" != "$project/inbox" || "${note##*/}" == .* || "$note" != *.md || "$note" == *[$'\r\n']* ]]; then
+	result error 'note must be a visible Markdown file directly in the project inbox'; exit 2
+fi
+if ! command -v "$launcher" >/dev/null; then
+	result deferred 'erect-agent-stack is unavailable'; exit 3
+fi
+
+args=(--resume-latest --no-attach --json)
+[ -z "$dry" ] || args+=(--dry-run)
+if ! launch="$(ERECT_BACKEND=hc ERECT_HC="$hc" "$launcher" "${args[@]}" -- "$project")"; then
+	result deferred 'erect-agent-stack could not confirm a recipient; inspect its diagnostics'; exit 3
+fi
+outcome="$(jq -r '.outcome // empty' <<<"$launch")"
+terminal="$(jq -r '.pane // empty' <<<"$launch")"
+if ! jq -e --arg project "$project" '.backend == "herdr-core" and .cwd == $project' <<<"$launch" >/dev/null; then
+	result unconfirmed 'launcher did not return the requested project and herdr-core backend'; exit 4
+fi
+
+case "$outcome" in
+	planned-created) result planned-start 'would resume the project agent'; exit 0 ;;
+	created|joined-running|planned-joined-running) ;;
+	*) result unconfirmed 'unexpected launcher result'; exit 4 ;;
+esac
+if [[ ! "$terminal" =~ ^t[[:alnum:]]+$ ]]; then
+	result unconfirmed 'launcher did not identify a local terminal'; exit 4
+fi
+
+if [ "$outcome" = created ]; then
+	# The app reports a terminal before the resumed program publishes readiness.
+	# hc wait stops on idle, working completion, blocked or exit. Recheck via ls.
+	"$hc" wait --json --timeout 20 "$terminal" >/dev/null || :
+fi
+if [ ! -f "$note" ]; then
+	result note-gone 'note left the inbox during startup'; exit 0
+fi
+listing="$("$hc" ls --json)" || { result deferred 'could not recheck the Herdr terminal'; exit 3; }
+status="$(jq -er --arg t "$terminal" --arg d "$project" \
+	'.terminals[] | select(.address == $t and .cwd == $d and .state == "live") | .status // "unknown"' <<<"$listing")" || {
+	result deferred 'recipient terminal no longer matches the project'; exit 3;
+}
+case "$status" in
+	working) result active 'recipient is working; the next supported turn hook can surface the inbox'; exit 0 ;;
+	idle|done) ;;
+	*) result deferred "recipient is $status"; exit 3 ;;
+esac
+
+wake_args=("$terminal" --wake "$note")
+[ -z "$dry" ] || wake_args+=(--dry-run)
+wake_rc=0
+wake="$("$BASH" "$script_dir/hc-notify" "${wake_args[@]}")" || wake_rc=$?
+jq -ce --arg launch "$outcome" '. + {launch:$launch}' <<<"$wake" || exit 4
+exit "$wake_rc"

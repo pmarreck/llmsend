@@ -7,6 +7,7 @@ trap 'rm -rf -- "$sandbox"' EXIT
 mkdir -p "$sandbox/project/inbox"
 printf 'durable fixture\n' > "$sandbox/project/inbox/note.frontmatter.md"
 export WAKE_TEST_DIR="$sandbox" HERDR_ENV=1 XDG_STATE_HOME="$sandbox/state"
+export LLMSEND_BACKEND=tui
 export LLMSEND_HERDR="$root/tests/fixtures/herdr-wake-fake"
 notify="$root/skills/llmsend/scripts/notify-session"
 "$notify" target --wake "$sandbox/project/inbox/note.frontmatter.md" --timeout 3 > "$sandbox/out" 2> "$sandbox/err"

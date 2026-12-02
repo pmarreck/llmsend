@@ -150,6 +150,13 @@ main() {
 	event="$(json_get "$input" '.hook_event_name // .hookEventName // .event')"
 	[ -n "$event" ] || event="UserPromptSubmit"
 	cwd="$(json_get "$input" '.cwd // .current_working_directory // .workspace_dir // .workspaceRoot')"
+	case "${GROK_HOOK_EVENT:-$(json_get "$input" '.hookEventName')}" in
+		# Grok discards prompt-hook stdout. Recording it would suppress the
+		# later PostToolUse notice that actually reaches the model.
+		user_prompt_submit) return 0 ;;
+		post_tool_use|post_tool_use_failure)
+			cwd="$(json_get "$input" '.workspaceRoot // .cwd')" ;;
+	esac
 	if [ "$harness" = agy ]; then
 		event="$(json_get "$input" '.hookEventName')"
 		[ "$event" = PreInvocation ] || return 0

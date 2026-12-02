@@ -7,12 +7,12 @@ usage() {
 	printf '%s\n' \
 		'Usage: notify-session AGENT_OR_PANE MESSAGE' \
 		'       notify-session AGENT_OR_PANE --wake NOTE_PATH [--timeout SECONDS] [--dry-run]' \
+		'       notify-session PROJECT_DIR --deliver NOTE_PATH [--dry-run]' \
 		'       Service opt-in: add --service-socket PATH --expect-session NATIVE_ID' \
 		'Default: human notification only. --wake: guarded input for an existing inbox note.' \
 		'Wake outputs JSON. Exit 3: deferred; 4: submission unconfirmed; 0: inspect status.' \
 		'Timeout defaults to 60 seconds (0.25..300); never clears a human draft.' \
-		'Requires HERDR_ENV=1 (Herdr TUI), a herdr-core terminal (HC_TERMINAL_SOCKET) or' \
-		'LLMSEND_BACKEND=hc, or explicit TUI service mode with an operator-owned private socket.'
+		'Uses herdr-core by default. LLMSEND_BACKEND=tui selects the legacy TUI.'
 }
 
 case "${1:-}" in
@@ -25,14 +25,21 @@ esac
 
 script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 
-# Explicit selection or a core terminal socket takes precedence over a legacy
-# HERDR_ENV marker inherited from the caller. Service mode belongs to the TUI.
-case " $* " in *' --service-socket '*) service_mode=1 ;; *) service_mode=0 ;; esac
-if [ "$service_mode" = 0 ] &&
-	{ [ -n "${HC_TERMINAL_SOCKET:-}" ] || [ "${LLMSEND_BACKEND:-}" = hc ]; }; then
-	# The current interpreter, so the packaged helper needs no /usr/bin/env.
-	exec "$BASH" "$script_dir/hc-notify" "$@"
+if [ "${2:-}" = --deliver ]; then
+	exec "$BASH" "$script_dir/deliver-project-note" "$@"
 fi
+
+backend="${LLMSEND_BACKEND:-hc}"
+if [ "${2:-}" = --wake ]; then
+	for option in "${@:4}"; do
+		[ "$option" != --service-socket ] || backend=tui
+	done
+fi
+case "$backend" in
+	hc) exec "$BASH" "$script_dir/hc-notify" "$@" ;;
+	tui) ;;
+	*) printf 'LLMSEND_BACKEND must be hc or tui\n' >&2; exit 2 ;;
+esac
 
 if [ "${2:-}" = --wake ]; then
 	exec luajit "$script_dir/herdr_wake_cli.lua" "$@"

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -u
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$root/tests/testlib"
+sandbox="$(mktemp -d "${TMPDIR:-/tmp}/llmsend-project.XXXXXX")" || exit 1
+trap 'command rm -rf -- "$sandbox"' EXIT
+export fixture="$sandbox" project="$sandbox/project with spaces"
+mkdir -p "$project/inbox"
+export LLMSEND_ERECT_AGENT_STACK="$sandbox/erect" LLMSEND_HC="$sandbox/hc"
+export LLMSEND_WAKE_STATE="$sandbox/state" LLMSEND_HC_OBSERVE_GAP=0
+export LLMSEND_HC_CONFIG="$sandbox/no-config"
+writer="$root/skills/llmsend/scripts/write-note"
+notify="$root/skills/llmsend/scripts/notify-session"
+
+cat > "$LLMSEND_ERECT_AGENT_STACK" <<'SH'
+#!/usr/bin/env bash
+[[ "$ERECT_BACKEND" = hc && "$*" == "--resume-latest --no-attach --json"* ]] || exit 99
+# The note must exist with its complete body before any launch is attempted.
+shopt -s nullglob
+files=("$project/inbox/"*.md)
+[[ ${#files[@]} -gt 0 ]] && [[ $(cat -- "${files[0]}") == *'fixture body'* ]] || exit 98
+printf 'erect\n' >> "$fixture/calls"
+[[ "${LAUNCH_OUTCOME:-}" != error ]] || exit 69
+jq -cn --arg d "$project" --arg o "${LAUNCH_OUTCOME:-created}" '{backend:"herdr-core",agent:"codex",cwd:$d,pane:"t40",outcome:$o}'
+SH
+cat > "$LLMSEND_HC" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+	wait) printf 'wait\n' >> "$fixture/calls" ;;
+	ls) jq -cn --arg d "$project" --arg s "${AGENT_STATUS:-idle}" --arg a "${HARNESS:-codex}" '{terminals:[{address:"t40",state:"live",agent:$a,cwd:$d,status:$s}]}' ;;
+	read) if [ "${HARNESS:-codex}" = grok ]; then printf '╭──╮\n│ ❯ \n╰──╯\n'; else printf 'output\n\n› Ask Codex to do anything\n'; fi ;;
+	send) printf 'send %s\n' "${*:2}" >> "$fixture/calls" ;;
+	*) exit 99 ;;
+esac
+SH
+chmod +x "$LLMSEND_ERECT_AGENT_STACK" "$LLMSEND_HC"
+
+: > "$sandbox/calls"
+note="$(printf 'fixture body\n' | "$BASH" "$writer" --project "$project" --sender sender --recipient project --subject 'Launch' --description 'Restoration test' --type fyi --response-expected false --tag delivery 2> "$sandbox/status")"
+assert_eq 0 "$?" "write-note reports durable publication"
+assert_eq $'erect\nwait' "$(head -n 2 "$sandbox/calls")" "the completed note precedes launch and startup wait"
+assert_contains "$(cat "$sandbox/calls")" "send --if idle --json t40 📬 LLMsend note for you: read and process $note" "restored Codex receives a guarded pointer"
+assert_eq submitted "$(jq -r .status "$sandbox/status")" "launch and wake outcome is visible separately"
+
+: > "$sandbox/calls"
+grok_note="$project/inbox/grok.md"
+printf 'fixture body, Grok\n' > "$grok_note"
+out="$(LAUNCH_OUTCOME=joined-running HARNESS=grok "$notify" "$project" --deliver "$grok_note")"
+assert_eq submitted "$(jq -r .status <<<"$out")" "live Grok receives the existing note"
+assert_absent "$(cat "$sandbox/calls")" 'wait' "reuse needs no startup wait"
+assert_contains "$(cat "$sandbox/calls")" "send --if idle --json t40 📬 LLMsend note for you: read and process $grok_note" "Grok wake contains just the pointer"
+
+: > "$sandbox/calls"
+out="$(LAUNCH_OUTCOME=planned-created "$notify" "$project" --deliver "$grok_note" --dry-run)"
+assert_eq planned-start "$(jq -r .status <<<"$out")" "dry run previews a restore"
+assert_eq erect "$(cat "$sandbox/calls")" "dry run waits and sends nothing"
+out="$(LAUNCH_OUTCOME=joined-running AGENT_STATUS=working "$notify" "$project" --deliver "$grok_note")"
+assert_eq active "$(jq -r .status <<<"$out")" "a working recipient receives context through its hooks"
+out="$(LAUNCH_OUTCOME=error "$notify" "$project" --deliver "$grok_note")"
+assert_eq 3 "$?" "launcher failure defers"
+assert_eq deferred "$(jq -r .status <<<"$out")" "launcher failure has visible status"
+assert_eq 'fixture body, Grok' "$(cat "$grok_note")" "deferred note remains intact"
+assert_absent "$(cat "$sandbox/calls")" 'send' "working and failed paths type nothing"
+finish_tests project-delivery

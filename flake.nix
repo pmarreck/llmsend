@@ -39,8 +39,10 @@
           };
           writeNote = pkgs.writeShellApplication {
             name = "llmsend-write-note";
-            runtimeInputs = [ pkgs.coreutils pkgs.gnused pkgs.jq pkgs.luajit ];
-            text = builtins.readFile ./skills/llmsend/scripts/write-note;
+            runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.jq wakeLua ];
+            text = ''
+              export LLMSEND_SCRIPT_DIR=${./skills/llmsend/scripts}
+            '' + builtins.readFile ./skills/llmsend/scripts/write-note;
           };
           inboxRemind = pkgs.writeShellApplication {
             name = "llmsend-inbox-remind";
@@ -80,7 +82,7 @@
             esac
             EOF
             chmod +x hc
-            result="$(${pkgs.coreutils}/bin/env -i HOME="$HOME" LLMSEND_BACKEND=hc LLMSEND_HC="$PWD/hc" \
+            result="$(${pkgs.coreutils}/bin/env -i HOME="$HOME" LLMSEND_HC="$PWD/hc" \
               LLMSEND_WAKE_STATE="$TMPDIR/state" ${packages.notifySession}/bin/llmsend-notify-session \
               p --wake "$HOME/p/inbox/n.md")"
             test "$(${pkgs.jq}/bin/jq -r .status <<< "$result")" = submitted

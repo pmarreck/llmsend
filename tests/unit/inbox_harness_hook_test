@@ -27,9 +27,11 @@ run_hook() { # NOW [ARGS...]
 }
 agy_context() { printf '%s' "$1" | jq -r '.injectSteps[0].systemMessage.systemMessage'; }
 
-# Grok's real envelope includes the PascalCase snake_case event alias. Its
-# camelCase event is snake_case, unlike Claude's and Codex's event spelling.
-payload="$(jq -cn --arg cwd "$project" '{sessionId:"grok-1",cwd:$cwd,workspaceRoot:$cwd,hook_event_name:"PostToolUse",hookEventName:"post_tool_use"}')"
+# Grok inherits the Claude prompt hook but discards its output. Only a tool
+# hook should record that the note was shown, using the session's workspace.
+payload="$(jq -cn --arg cwd "$project" '{sessionId:"grok-1",cwd:$cwd,workspaceRoot:$cwd,hook_event_name:"UserPromptSubmit",hookEventName:"user_prompt_submit"}')"
+assert_eq '' "$(run_hook 1796000000)" "Grok prompt hook stays silent and leaves the notice pending"
+payload="$(jq -cn --arg workspace "$project" --arg cwd "$other" '{sessionId:"grok-1",cwd:$cwd,workspaceRoot:$workspace,hook_event_name:"PostToolUse",hookEventName:"post_tool_use"}')"
 out="$(run_hook 1796000000)"
 assert_contains "$out" "$note" "Grok-shaped input sees pending paths"
 assert_eq PostToolUse "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "Grok uses its canonical event alias"

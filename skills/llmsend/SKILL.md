@@ -25,9 +25,8 @@ if those routes are unavailable, retain the note and report the limitation.
 
 Use Herdr App and herdr-core (`hc`) for current project-agent delivery. Read
 `hc --skill` and `herdr-app --skill` for their installed contracts. The shared
-`herdr-runtime` skill explains which controls apply. Inside an hc terminal
-(`HC_TERMINAL_SOCKET` is set), `scripts/notify-session` uses its herdr-core
-backend, `scripts/hc-notify`:
+`herdr-runtime` skill explains which controls apply. `scripts/notify-session`
+defaults to herdr-core through `scripts/hc-notify`:
 
 - Name an agent by its terminal address (`t5`), its name, or its space; `hc ls`
   shows each terminal's `where` as `space / tab`. Shells are not agents, and an
@@ -50,10 +49,8 @@ backend, `scripts/hc-notify`:
   typed. Deferrals (exit 3) are safe to retry. Each note is attempted once per
   terminal; an uncertain outcome (exit 4) is never re-sent blindly. The
   authorization rules for terminal wakes below still apply.
-- `LLMSEND_BACKEND=hc` selects this backend for a process outside an hc
-  terminal. This selector and a core terminal socket take precedence over an
-  inherited legacy `HERDR_ENV` marker. Never set `HERDR_ENV` or
-  `HC_TERMINAL_SOCKET` by hand.
+- `LLMSEND_BACKEND=tui` selects the legacy TUI in an explicitly requested
+  TUI session. Never set `HERDR_ENV` or `HC_TERMINAL_SOCKET` by hand.
 
 ## Delivery invariant
 
@@ -127,24 +124,27 @@ hc get --json "$target"
 Confirm cwd, the live agent kind and the terminal address. For an explicitly
 requested legacy TUI recipient, use `herdr agent list`, `herdr workspace list`
 and `herdr agent get "$target"` from the intended TUI session. If several
-agents match, resolve the ambiguity before notification. If the agent exited,
-use `erect-agent-stack` to restore it only when starting that recipient is
-within the requested scope.
-A known project inbox can receive a note even with no live agent.
+agents match, resolve the ambiguity before notification. For an authorized
+project recipient without a live agent, the sender restores it with
+`erect-agent-stack` after publishing the note. The launcher resumes the latest
+known exact conversation across harnesses. If identity is unavailable or
+ambiguous, the note remains pending for inspection.
 For an orchestrator without a project checkout, honor its explicitly configured
 inbox. Do not infer that `$HOME/inbox` belongs to the human, or override a known
 coordination address merely because the agent's terminal cwd changed.
 
 For a remote recipient, resolve its canonical project directory over
-`ssh -o BatchMode=yes`. A plain SSH process is not a Herdr-managed pane:
-do not set `HERDR_ENV=1` to bypass discovery. Write the remote note and let its
-installed application monitor/hook deliver it; otherwise report delivery as
-durable-only until a process in the intended remote Herdr session can notify it.
-Do not silently create a tmux session as a transport fallback.
+`ssh -o BatchMode=yes`. The remote writer uses that machine's default
+herdr-core server. Pass `--project` for an authorized project delivery or
+`--inbox` for durable-only publication.
 
 ### 2. Write the durable note
 
-Use `scripts/write-note`; do not hand-roll new note filenames or frontmatter.
+For a project recipient, run `scripts/write-note --project PROJECT_DIR`; the
+command publishes the note before starting or nudging the recipient. Use
+`--inbox INBOX_DIR` for durable-only publication, shared mailboxes, and when
+you will signal through the native Codex thread tools yourself. Do not hand-roll
+new note filenames or frontmatter.
 It reads the Markdown body from stdin, writes atomically, adds a collision
 suffix when needed, and prints the created path. New notes end in
 `YYYY-MM-DD-from-SENDER-TOPIC.frontmatter.md`. Recipient discovery retains
@@ -181,7 +181,7 @@ For a local note:
 
 ```bash
 note_path="$(skills/llmsend/scripts/write-note \
-  --inbox "$recipient_dir/inbox" \
+  --project "$recipient_dir" \
   --sender "$sender" --recipient "$recipient" \
   --subject 'Subject' --description 'One-sentence summary.' \
   --type request --response-expected true --priority normal \
@@ -204,7 +204,8 @@ recipient host preserves its atomic collision check.
 
 ### 3. Notify or wake
 
-Choose the recipient's application channel before terminal controls:
+The project writer already signals the recipient. When you selected durable-only
+publication, choose the recipient's application channel before terminal controls:
 
 - **Codex:** discover `codex_tui.read_thread` and
   `codex_tui.send_message_to_thread` (often exposed as
@@ -247,16 +248,22 @@ otherwise demonstrates that it consumed the file.
 Use this only when the owner has explicitly authorized terminal wakes in the
 current scope or a discoverable local policy records that authorization.
 
-**Scheduled wakes are suspended (Peter, 2026-11-30 15:00):** "We shouldn't
-start or wake agents just for inbox notes... yet." Do not configure or enable
-the reminder runtime, or its herdr-core targets (the idle-agent supervisor),
-for any project. All reminder watches were removed and the timer was masked
-the same afternoon. The idle-agent design is shelved for a rethink (context:
-`docs/plan_context/idle-agent-supervisor.md`). Earlier that day Peter had
-authorized the supervisor ("it's better for me to be overtyped than to have
-agents miss inbox notes"). The suspension supersedes that. It does not cover
-the Claude plugin's inbox monitor: Peter confirmed the same day that it keeps
-waking idle Claude sessions when their inbox changes. It types nothing.
+Peter authorized sender-triggered restoration and guarded inbox nudges on
+2026-12-02. This applies to the named project when a message is sent. Scheduled
+fleet watches remain suspended, and Claude's native inbox monitor stays enabled.
+
+To deliver an already-published note, including after a deferred send:
+
+```bash
+skills/llmsend/scripts/notify-session "$project_dir" --deliver "$note_path" --dry-run
+skills/llmsend/scripts/notify-session "$project_dir" --deliver "$note_path"
+```
+
+The project form resolves or resumes through `erect-agent-stack`. A working
+agent receives awareness through its turn hooks. For an idle agent the helper
+uses the guarded wake below. Inspect the result before retrying an uncertain
+submission. `write-note --project` prints the durable path on stdout and
+reports the separate launch/wake outcome on stderr.
 
 Use the tested helper rather than assembling screen reads and keystrokes:
 
@@ -398,8 +405,11 @@ and reflow therefore cannot affect its verdict.
 For Grok, install [the PostToolUse configuration](references/hooks/grok.json)
 as `~/.grok/hooks/inbox-awareness.json`. Grok also discovers Claude settings
 by default and deduplicates identical handlers across layers. Hooks require
-folder trust; `UserPromptSubmit` discards stdout, so context arrives after the
-next tool call. Grok caps additional context at 10,000 characters.
+folder trust. Grok discards `UserPromptSubmit` output, so the inherited prompt
+hook leaves deduplication state untouched for `PostToolUse`. Tool hooks use the
+session workspace even when a tool runs in another directory. Project delivery
+can nudge an idle Grok agent to read the note directly. Grok caps additional
+context at 10,000 characters.
 
 For Antigravity, merge [the named inbox configuration](references/hooks/antigravity.json)
 into `~/.gemini/config/hooks.json`, preserving other named hooks. It invokes
