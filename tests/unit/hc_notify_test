@@ -202,6 +202,20 @@ assert_eq 0 "$?" "notify-session uses herdr-core inside its terminal"
 assert_contains "$(cat "$sandbox/err")" 'delivery for proj (t5)' "dispatched to hc-notify"
 HERDR_ENV= LLMSEND_BACKEND=hc "$notify" proj 'Note' 2>/dev/null
 assert_eq 0 "$?" "LLMSEND_BACKEND=hc selects herdr-core"
+
+# A shell can inherit HERDR_ENV from compatibility setup. An explicit backend
+# or an actual core terminal must still reach the Codex wake path.
+codex_note="$sandbox/other/inbox/codex.md"
+printf 'Codex note\n' >"$codex_note"
+printf 'output\n\n› Ask Codex to do anything\n' >"$screens/t7"
+out="$(HERDR_ENV=1 LLMSEND_BACKEND=hc LLMSEND_HERDR="$fake" "$notify" t7 --wake "$codex_note" --dry-run)"
+assert_eq 0 "$?" "explicit hc selection wins over the legacy marker"
+assert_eq 'dry-run empty' "$(jq -r '.status + " " + .composer' <<<"$out")" "explicit selection checks the Codex composer"
+out="$(HERDR_ENV=1 HC_TERMINAL_SOCKET=/run/fake.sock LLMSEND_HERDR="$fake" "$notify" t7 --wake "$codex_note")"
+assert_eq 0 "$?" "core terminal context wins over the legacy marker"
+assert_eq submitted "$(jq -r .status <<<"$out")" "Codex wake reports submission"
+assert_eq "--if idle --json t7 📬 LLMsend note for you: read and process $codex_note" "$(tail -n 1 "$calls")" "Codex wake sends only the durable note pointer and requires idle"
+
 HERDR_ENV= "$notify" proj 'Note' 2>/dev/null
 assert_eq 1 "$?" "outside both servers notify-session still refuses"
 

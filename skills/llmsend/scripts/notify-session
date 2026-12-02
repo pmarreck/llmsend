@@ -25,10 +25,10 @@ esac
 
 script_dir="${LLMSEND_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 
-# Outside the Herdr TUI, inside a herdr-core terminal (or with LLMSEND_BACKEND=hc), the
-# herdr-core backend answers. Explicit service mode belongs to the TUI.
+# Explicit selection or a core terminal socket takes precedence over a legacy
+# HERDR_ENV marker inherited from the caller. Service mode belongs to the TUI.
 case " $* " in *' --service-socket '*) service_mode=1 ;; *) service_mode=0 ;; esac
-if [ "${HERDR_ENV:-}" != 1 ] && [ "$service_mode" = 0 ] &&
+if [ "$service_mode" = 0 ] &&
 	{ [ -n "${HC_TERMINAL_SOCKET:-}" ] || [ "${LLMSEND_BACKEND:-}" = hc ]; }; then
 	# The current interpreter, so the packaged helper needs no /usr/bin/env.
 	exec "$BASH" "$script_dir/hc-notify" "$@"

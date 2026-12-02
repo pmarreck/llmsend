@@ -51,7 +51,9 @@ backend, `scripts/hc-notify`:
   terminal; an uncertain outcome (exit 4) is never re-sent blindly. The
   authorization rules for terminal wakes below still apply.
 - `LLMSEND_BACKEND=hc` selects this backend for a process outside an hc
-  terminal. Never set `HERDR_ENV` or `HC_TERMINAL_SOCKET` by hand.
+  terminal. This selector and a core terminal socket take precedence over an
+  inherited legacy `HERDR_ENV` marker. Never set `HERDR_ENV` or
+  `HC_TERMINAL_SOCKET` by hand.
 
 ## Delivery invariant
 
