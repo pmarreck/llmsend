@@ -37,6 +37,7 @@ case $1 in
 		fi
 		case ${LLMSEND_TEST_SEND_STATUS:-0} in
 			0) echo '{"started":null,"status":"working","turn":4}' ;;
+			5) [ "${LLMSEND_TEST_STARTUP_REFUSAL:-0}" != 1 ] || echo '{"error":{"hint":"nothing was typed; check hc read t5, then retry","kind":"unavailable","message":"t5 is still starting: its output has not settled"}}' ;;
 			10) echo '{"error":{"kind":"status_mismatch","message":"t5 is working, not idle"}}' ;;
 		esac
 		exit "${LLMSEND_TEST_SEND_STATUS:-0}" ;;
@@ -140,6 +141,15 @@ assert_eq 4 "$?" "uncertain outcome"
 assert_eq unconfirmed "$(jq -r .status <<<"$out")" "uncertainty reported"
 out="$("$hcn" proj --wake "$note")"
 assert_eq already-attempted "$(jq -r .status <<<"$out")" "no blind resend after uncertainty"
+
+# Herdr may report idle before its input is ready. Its explicit startup refusal
+# states that nothing was typed, unlike an otherwise unqualified exit 5.
+printf 'still starting\n' >>"$note"
+out="$(LLMSEND_TEST_SEND_STATUS=5 LLMSEND_TEST_STARTUP_REFUSAL=1 "$hcn" t5 --wake "$note")"
+assert_eq 3 "$?" "an explicit startup refusal defers"
+assert_contains "$(jq -r .reason <<<"$out")" 'output has not settled' "the startup deferral names the blocker"
+out="$("$hcn" t5 --wake "$note")"
+assert_eq submitted "$(jq -r .status <<<"$out")" "the same note can be sent once startup settles"
 
 # A send held past our bound (a person typing mid-send) is canceled before herdr-core's
 # hold ends, so it never merges: no pointer on screen is a retryable deferral...

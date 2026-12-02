@@ -138,6 +138,15 @@ fi
 pointer="📬 LLMsend note for you: read and process $note_real"
 reply=$(timeout "$bound" "$HC" send "${guard[@]}" --json "$address" "$pointer" 2>&1)
 rc=$?
+if ((rc == 5)) && jq -e --arg t "$address" '
+	.error.kind == "unavailable" and
+	.error.message == ($t + " is still starting: its output has not settled") and
+	(.error.hint | startswith("nothing was typed;"))' <<<"$reply" >/dev/null 2>&1; then
+	# Herdr reported idle before the input path settled. This exact reply
+	# attests that no input was typed, so release the claim for a later attempt.
+	command rm -f -- "$record"
+	defer "$(jq -r '.error.message' <<<"$reply")"
+fi
 if ((rc == 124)); then
 	# Canceled by our bound: herdr-core cancels a held send before typing. Confirm the
 	# pointer is nowhere on screen (rows joined, so a wrapped path still matches).
