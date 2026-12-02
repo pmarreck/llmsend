@@ -134,3 +134,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 - [x] [Owner question 2026-11-30] Should the Claude plugin's inbox monitor keep waking idle Claude sessions now that scheduled wakes are suspended? Answer: yes (Peter, 2026-11-30); recorded in SKILL.md beside the suspension.
 - [x] [Current] Verify the stale-draft fallback boundary: current Herdr captures cannot recover an exact editor buffer; mutation remains disabled, with 59/60/61-second regression coverage (done 2026-10-14 EDT; context: skills/llmsend/references/reminders.md).
 - [x] [Current] Ship persistent hourly reminders with full suite, Nix package/checks and validators passing; preserve immediate notifications (done 2026-10-14 17:34 EDT; 71c3514; context: skills/llmsend/references/reminders.md).
+
+## Retired 2026-12-02
+
+- [x] [Current] Document and verify immediate native Codex thread-tool delivery with explicit recipient acknowledgement; distinguish tool availability, scheduled adapters and terminal fallback; full suite and skill validation pass (done 2026-10-23 10:37 EDT; context: skills/llmsend/references/native-codex.md).

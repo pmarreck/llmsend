@@ -12,8 +12,9 @@ export LLMSEND_HC_CONFIG="$sandbox/no-config"
 writer="$root/skills/llmsend/scripts/write-note"
 notify="$root/skills/llmsend/scripts/notify-session"
 
-cat > "$LLMSEND_ERECT_AGENT_STACK" <<'SH'
-#!/usr/bin/env bash
+{
+printf '#!%s\n' "$BASH"
+cat <<'SH'
 [[ "$ERECT_BACKEND" = hc && "$*" == "--resume-latest --no-attach --json"* ]] || exit 99
 # The note must exist with its complete body before any launch is attempted.
 shopt -s nullglob
@@ -23,8 +24,10 @@ printf 'erect\n' >> "$fixture/calls"
 [[ "${LAUNCH_OUTCOME:-}" != error ]] || exit 69
 jq -cn --arg d "$project" --arg o "${LAUNCH_OUTCOME:-created}" '{backend:"herdr-core",agent:"codex",cwd:$d,pane:"t40",outcome:$o}'
 SH
-cat > "$LLMSEND_HC" <<'SH'
-#!/usr/bin/env bash
+} > "$LLMSEND_ERECT_AGENT_STACK"
+{
+printf '#!%s\n' "$BASH"
+cat <<'SH'
 case "$1" in
 	wait) printf 'wait\n' >> "$fixture/calls" ;;
 	ls) jq -cn --arg d "$project" --arg s "${AGENT_STATUS:-idle}" --arg a "${HARNESS:-codex}" '{terminals:[{address:"t40",state:"live",agent:$a,cwd:$d,status:$s}]}' ;;
@@ -33,6 +36,7 @@ case "$1" in
 	*) exit 99 ;;
 esac
 SH
+} > "$LLMSEND_HC"
 chmod +x "$LLMSEND_ERECT_AGENT_STACK" "$LLMSEND_HC"
 
 : > "$sandbox/calls"

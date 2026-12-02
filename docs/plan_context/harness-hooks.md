@@ -51,10 +51,16 @@ privately for rollback. Empty inboxes and deduplicated notices print zero bytes.
 - Four adapter mutants are detected: malformed nested output, collapsed
   conversation identity, missing workspace fallback, and `{}` during silence.
 - Full local suite, `nix build`, skill validator and plugin validator pass.
-- **Live model receipt remains pending for both harnesses.** Grok was idle at
-  inspection, and no Antigravity agent was running. Configuration discovery and
-  direct command fixtures are not model-delivery evidence. Verify receipt when
-  each harness next naturally acts; do not start or wake an agent for this test.
+- **Live Grok receipt verified 2026-12-02.** A project send published a test
+  note while Grok was working. Its transcript contains the post-tool hook
+  context with the new authoritative path and an ensuing read of the file.
+  The recipient acknowledged reading it and confirmed the post-tool notice.
+  Grok discards inherited Claude `UserPromptSubmit` output. The hook therefore
+  leaves the notice pending for the output-capable `PostToolUse`, which uses
+  the session workspace even when the tool runs somewhere else. A fixture
+  also verifies guarded terminal submission for an idle Grok agent.
+- **Live Antigravity receipt remains pending.** Configuration discovery and
+  direct command fixtures do not establish model delivery.
 
 Claude's live hourly verification is tracked separately in PLAN and
 [the hourly evidence](hourly-hook-reminders.md). Codex received a real post-tool
