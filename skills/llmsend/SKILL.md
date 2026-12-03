@@ -34,7 +34,13 @@ defaults to herdr-core through `scripts/hc-notify`:
 - The installed core API has no human-notification method. A plain notice in
   this backend confirms the durable note. Herdr App mods have a separate
   `notify` API for desktop toasts.
-- `--wake NOTE` submits a one-line pointer to an agent that is idle (`hc send
+- `--wake NOTE` first tries native delivery for an idle Codex session on a
+  verified existing app server. This also works while a Codex side pane or
+  draft makes terminal input unsafe. The command checks for the exact live
+  conversation and an idle native thread. A lost native receipt never falls
+  through to terminal input. See [the native workflow](references/native-codex.md).
+- When a native route is unavailable, `--wake NOTE` submits a one-line pointer
+  to an agent that is idle (`hc send
   --if idle`, checked atomically) or done (its turn finished and nobody has
   looked yet; `--if` takes only idle or working, so that send has no `--if`).
   Working and blocked agents defer. herdr-core's own draft guard is not
@@ -261,7 +267,8 @@ skills/llmsend/scripts/notify-session "$project_dir" --deliver "$note_path"
 
 The project form resolves or resumes through `erect-agent-stack`. A working
 agent receives awareness through its turn hooks. For an idle agent the helper
-uses the guarded wake below. Inspect the result before retrying an uncertain
+prefers an available native Codex route, then checks for a safe terminal wake.
+Inspect the result before retrying an uncertain
 submission. `write-note --project` prints the durable path on stdout and
 reports the separate launch/wake outcome on stderr.
 

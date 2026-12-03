@@ -42,9 +42,10 @@ The implementation lives in `skills/llmsend/`:
 - `scripts/notify-session AGENT_OR_PANE MESSAGE` verifies a live Herdr recipient
   and emits a session-wide human notification naming it. This form never writes input.
 - `scripts/notify-session AGENT_OR_PANE --wake NOTE_PATH [--timeout 60]`
-  explicitly enables an advisory, ANSI-aware wake of an idle Codex, Grok or
-  Claude. It defers around human drafts, records attempts to prevent duplicate
-  sends, and reports JSON outcomes. Add `--dry-run` for read-only inspection.
+  wakes an idle agent. For a verified daemon-owned Codex thread it submits a
+  native turn. For other supported agents it checks the terminal composer and
+  defers around drafts. Both routes prevent duplicate attempts and report JSON
+  outcomes. Add `--dry-run` for read-only inspection.
 - `scripts/write-note` writes atomic, collision-safe `llmsend/v1` notes from
   stdin with relevance metadata for body-free triage. `--project PROJECT_DIR`
   publishes the note, then reuses or restores the agent through

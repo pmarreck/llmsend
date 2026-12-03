@@ -90,6 +90,27 @@ Claude's inbox monitor remains its native route. Remote notes can be delivered
 over approved SSH, but local Codex tools must not be assumed to reach a remote
 daemon. All routes preserve the durable-note invariant.
 
+## Herdr command-line delivery
+
+`notify-session TERMINAL --wake NOTE` and project delivery try the existing
+managed Codex app server before inspecting the terminal composer. This covers
+such cases as an open Codex file pane, where plain screen text cannot establish
+that typing would land in the composer. Only an idle native thread can receive
+a turn. LLMsend checks a private, owned socket and the exact project directory.
+It uses the foreground `resume` UUID when available. On Linux, if there is no
+UUID in the foreground arguments, it verifies the process's Unix socket peer
+and requires exactly one matching loaded thread in the app server. Standalone
+`--no-daemon` sessions use the checked terminal path.
+
+The command connects to the existing socket under `CODEX_HOME` (default
+`~/.codex`) or `LLMSEND_CODEX_SOCKET`. It never starts a server to send mail.
+Nix packages provide `websocat`; for a source checkout, use `nix develop`,
+put `websocat` on `PATH`, or set `LLMSEND_WEBSOCAT` to its executable. A pinned
+Nix output link at `${XDG_STATE_HOME:-$HOME/.local/state}/llmsend/native-websocket`
+is also recognized. Results identify `codex-native` when this route is used.
+The native and terminal routes share the same attempt record, so a lost turn
+receipt cannot trigger a second send into the composer.
+
 ## Observed verification
 
 On 2026-10-23, an interactive sender resolved a live Codex recipient in its

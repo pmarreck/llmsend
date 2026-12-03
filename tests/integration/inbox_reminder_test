@@ -14,6 +14,36 @@ assert_eq 0 "$status" "socket integration: $output"
 output=$(luajit "$root/tests/integration/native_socket_test.lua" "$root" "$sandbox/native" 2>&1)
 status=$?
 assert_eq 0 "$status" "native WebSocket integration: $output"
+mkdir -p "$sandbox/native-bin"
+{
+	printf '#!%s\n' "$BASH"
+	cat <<'SH'
+case "$1" in
+  ls) jq -cn --arg d "$NATIVE_PROJECT" '{terminals:[{address:"t5",state:"live",agent:"codex",status:"idle",cwd:$d}]}' ;;
+  get) jq -cn --arg d "$NATIVE_PROJECT" '{status:{app:"codex",state:"idle"},foreground:{pid:12345,cwd:$d,argv:["codex","resume"]}}' ;;
+  *) printf '%s\n' "$*" >> "$NATIVE_PROJECT/terminal-input"; exit 99 ;;
+esac
+SH
+} > "$sandbox/native-bin/hc-fixture"
+{
+	printf '#!%s\n' "$BASH"
+	cat <<'SH'
+printf '%s\n' 'u_str ESTAB 0 0 * 100 * 200 users:(("codex",pid=12345,fd=7))'
+printf 'u_str ESTAB 0 0 %s 200 * 100 users:(("codex",pid=23456,fd=8))\n' "$LLMSEND_CODEX_SOCKET"
+SH
+} > "$sandbox/native-bin/ss"
+chmod +x "$sandbox/native-bin/hc-fixture" "$sandbox/native-bin/ss"
+for mode in wake unconfirmed; do
+	native_project="$sandbox/$mode"
+	mkdir -p "$native_project/inbox"
+	printf 'note\n' > "$native_project/inbox/note.md"
+	output=$(NATIVE_PROJECT="$native_project" LLMSEND_CODEX_SOCKET="$native_project/native.sock" \
+		LLMSEND_HC="$sandbox/native-bin/hc-fixture" LLMSEND_WAKE_STATE="$native_project/state" \
+		PATH="$sandbox/native-bin:$PATH" luajit "$root/tests/integration/native_socket_test.lua" "$root" "$native_project" "$mode" 2>&1)
+	status=$?
+	assert_eq 0 "$status" "native Codex $mode through public command: $output"
+	[ ! -e "$native_project/terminal-input" ] || fail 'native wake must leave the terminal input path untouched'
+done
 cli="$root/skills/llmsend/scripts/inbox-remind"
 output=$("$cli" --help 2>&1); status=$?
 assert_eq 0 "$status" 'CLI help'

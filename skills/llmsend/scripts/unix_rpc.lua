@@ -98,7 +98,9 @@ function M.connect(path,timeout)
 		local null=ffi.C.open('/dev/null',1); ffi.C.dup2(null,2); ffi.C.close(null)
 		-- WebSocket framing belongs to the established client. Never reconnect:
 		-- a lost response may already have caused a turn in the existing daemon.
-		ffi.C.execlp('websocat','websocat','-t','-E','-B','2097152','--max-ws-frame-length','2097152',
+		local client=os.getenv('LLMSEND_WEBSOCAT')
+		if not client or client=='' then client='websocat' end
+		ffi.C.execlp(client,client,'-t','-E','-B','2097152','--max-ws-frame-length','2097152',
 			'--max-ws-message-length','2097152','-','ws-c:unix:'..path,ffi.cast('char *',nil))
 		ffi.C._exit(127)
 	end

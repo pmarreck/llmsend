@@ -27,7 +27,8 @@
             # pull a second server version into this notification wrapper.
             # jq and gawk serve the herdr-core backend (hc-notify); hc itself
             # comes from LLMSEND_HC or the caller's PATH, like herdr.
-            runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.gawk wakeLua ];
+            runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.gawk pkgs.websocat wakeLua ]
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.iproute2 ];
             text = ''
               export LLMSEND_SCRIPT_DIR=${./skills/llmsend/scripts}
             '' + builtins.readFile ./skills/llmsend/scripts/notify-session;
@@ -39,7 +40,8 @@
           };
           writeNote = pkgs.writeShellApplication {
             name = "llmsend-write-note";
-            runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.jq wakeLua ];
+            runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.jq pkgs.websocat wakeLua ]
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.iproute2 ];
             text = ''
               export LLMSEND_SCRIPT_DIR=${./skills/llmsend/scripts}
             '' + builtins.readFile ./skills/llmsend/scripts/write-note;
