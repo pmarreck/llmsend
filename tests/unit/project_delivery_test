@@ -30,7 +30,9 @@ printf '#!%s\n' "$BASH"
 cat <<'SH'
 case "$1" in
 	wait) printf 'wait\n' >> "$fixture/calls" ;;
-	ls) jq -cn --arg d "$project" --arg s "${AGENT_STATUS:-idle}" --arg a "${HARNESS:-codex}" '{terminals:[{address:"t40",state:"live",agent:$a,cwd:$d,status:$s}]}' ;;
+	ls) jq -cn --arg d "${LAUNCH_CWD:-$project}" --arg s "${AGENT_STATUS:-idle}" --arg a "${HARNESS:-codex}" '{terminals:[{address:"t40",state:"live",agent:$a,cwd:$d,status:$s}]}' ;;
+	get) [[ "$2 $3" = '--json t40' && -n "${AGENT_CWD:-}" ]] || exit 99
+		jq -cn --arg d "$AGENT_CWD" '{address:"t40",state:"live",foreground:{name:"codex",cwd:$d}}' ;;
 	read) if [ "${HARNESS:-codex}" = grok ]; then printf '╭──╮\n│ ❯ \n╰──╯\n'; else printf 'output\n\n› Ask Codex to do anything\n'; fi ;;
 	send) printf 'send %s\n' "${*:2}" >> "$fixture/calls" ;;
 	*) exit 99 ;;
@@ -65,4 +67,16 @@ assert_eq 3 "$?" "launcher failure defers"
 assert_eq deferred "$(jq -r .status <<<"$out")" "launcher failure has visible status"
 assert_eq 'fixture body, Grok' "$(cat "$grok_note")" "deferred note remains intact"
 assert_absent "$(cat "$sandbox/calls")" 'send' "working and failed paths type nothing"
+
+: > "$sandbox/calls"
+mkdir -p "$sandbox/previous"
+reuse_note="$project/inbox/reused-terminal.md"
+printf 'fixture body, reused terminal\n' > "$reuse_note"
+out="$(LAUNCH_OUTCOME=planned-joined-running LAUNCH_CWD="$sandbox/previous" AGENT_CWD="$project" "$notify" "$project" --deliver "$reuse_note" --dry-run)"
+assert_eq 'dry-run t40' "$(jq -r '.status + " " + .terminal' <<<"$out")" "the live Codex cwd takes precedence over the terminal launch cwd"
+out="$(AGENT_CWD="$sandbox/previous" LAUNCH_OUTCOME=joined-running "$notify" "$project" --deliver "$reuse_note")"
+assert_eq deferred "$(jq -r .status <<<"$out")" "a live agent in another project cannot receive the launch project's note"
+out="$(AGENT_CWD="$sandbox/previous" "$root/skills/llmsend/scripts/hc-notify" t40 --wake "$reuse_note")"
+assert_eq error "$(jq -r .status <<<"$out")" "a wake by terminal address also checks the live agent cwd"
+assert_absent "$(cat "$sandbox/calls")" 'send' "a project mismatch and a dry run type nothing"
 finish_tests project-delivery

@@ -58,10 +58,16 @@ if [ ! -f "$note" ]; then
 	result note-gone 'note left the inbox during startup'; exit 0
 fi
 listing="$("$hc" ls --json)" || { result deferred 'could not recheck the Herdr terminal'; exit 3; }
-status="$(jq -er --arg t "$terminal" --arg d "$project" \
-	'.terminals[] | select(.address == $t and .cwd == $d and .state == "live") | .status // "unknown"' <<<"$listing")" || {
+recipient="$(jq -ce --arg t "$terminal" \
+	'.terminals[] | select(.address == $t and .state == "live")' <<<"$listing")" || {
 	result deferred 'recipient terminal no longer matches the project'; exit 3;
 }
+# shellcheck source=hc-project-cwd.bash
+source "$script_dir/hc-project-cwd.bash"
+if [[ "$(hc_project_cwd "$hc" "$recipient")" != "$project" ]]; then
+	result deferred 'recipient terminal no longer matches the project'; exit 3
+fi
+status="$(jq -r '.status // "unknown"' <<<"$recipient")"
 case "$status" in
 	working) result active 'recipient is working; the next supported turn hook can surface the inbox'; exit 0 ;;
 	idle|done) ;;

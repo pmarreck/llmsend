@@ -52,7 +52,6 @@ if [[ $count != 1 ]]; then
 fi
 address=$(jq -r '.[0].address' <<<"$matches")
 agent=$(jq -r '.[0].agent' <<<"$matches")
-cwd=$(jq -r '.[0].cwd // ""' <<<"$matches")
 
 if [[ ${1:-} != --wake ]]; then
 	[[ $# -eq 1 && -n $1 && $1 != *[$'\r\n']* ]] || { usage >&2; exit 2; }
@@ -75,7 +74,13 @@ awk -v t="$timeout" 'BEGIN { exit !(t + 0 >= 0.25 && t + 0 <= 300) }' || { print
 # Only a Markdown note directly in the recipient's own inbox can be pointed at.
 note_real=$(realpath -e -- "$note" 2>/dev/null) && [[ -f $note_real ]] || {
 	json --arg n "$note" '{status:"error", reason:"note is not a regular file", note:$n}'; exit 1; }
-inbox_real=$(realpath -e -- "$cwd/inbox" 2>/dev/null) || inbox_real=''
+# shellcheck source=hc-project-cwd.bash
+source "$script_dir/hc-project-cwd.bash"
+cwd=$(hc_project_cwd "$HC" "$(jq -c '.[0]' <<<"$matches")") || cwd=''
+inbox_real=''
+if [[ -n "$cwd" ]]; then
+	inbox_real=$(realpath -e -- "$cwd/inbox" 2>/dev/null) || inbox_real=''
+fi
 if [[ -z $inbox_real || ${note_real%/*} != "$inbox_real" || $note_real != *.md || $note_real == *[$'\r\n']* ]]; then
 	json --arg n "$note_real" --arg t "$address" '{status:"error", reason:"note is not a Markdown note in the agent'"'"'s inbox", note:$n, terminal:$t}'
 	exit 1
@@ -154,12 +159,15 @@ fi
 # herdr-core checks atomically. A "done" agent finished its turn and waits at its prompt
 # (only nobody has looked yet); `--if` takes only idle or working, so it is sent to
 # without one, still behind the empty composer reads above and herdr-core's draft hold.
-status=$("$HC" ls --json 2>/dev/null | jq -r --arg a "$address" 'first(.terminals[]? | select(.address == $a) | .status) // empty' 2>/dev/null)
+current=$("$HC" ls --json 2>/dev/null | jq -c --arg a "$address" --arg agent "$agent" \
+	'.terminals[]? | select(.address == $a and .state == "live" and .agent == $agent)' 2>/dev/null)
+status=$(jq -r '.status // empty' <<<"$current")
 case $status in
 	idle) guard=(--if idle) ;;
 	done) guard=() ;;
 	*) defer "$address is ${status:-in an unknown state}, not idle or done" ;;
 esac
+[[ "$(hc_project_cwd "$HC" "$current")" = "$cwd" ]] || defer "$address changed projects before the wake"
 
 claim
 pointer="📬 LLMsend note for you: read and process $note_real"
