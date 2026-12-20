@@ -2,20 +2,30 @@
 
 # llmsend
 
+**Hand work to another coding agent even when its session is offline.**
+LLMsend saves a Markdown note in the receiving project's inbox before it
+tries to notify the agent. Use it locally or across machines with Claude,
+Codex, Grok or Antigravity. Try a release handoff in a demo inbox without
+waking anyone.
+
+```console
+$ echo 'Try the new binary.' | skills/llmsend/scripts/write-note \
+    --inbox ./demo-inbox --sender build --recipient docs --subject 'Release ready' \
+    --description 'The binary is ready for review.' --type status --tag release \
+    --response-expected false --datetime 2026-01-15T12:00:00Z
+./demo-inbox/2026-01-15-from-build-release-ready.frontmatter.md
+```
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+## Architecture
+
 For Codex recipients, senders with the native `read_thread` and
 `send_message_to_thread` tools can submit a durable inbox-note pointer directly
 to the verified idle conversation, without terminal typing. Follow
 [Native Codex delivery](skills/llmsend/references/native-codex.md) for identity
 checks, tool arguments and acknowledgement requirements. This interactive route
 is separate from automatic inbox monitoring and the configured reminder timer.
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-
-An agent-neutral skill for durable messaging between projects in Herdr,
-locally or across Tailscale, with application adapters for Claude, Codex,
-Grok, and Antigravity.
-
-## Architecture
 
 Every new message is a schema-versioned `*.frontmatter.md` file under the
 recipient project's `inbox/`. Legacy Markdown notes remain discoverable during
